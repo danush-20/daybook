@@ -1,0 +1,5151 @@
+import React, { useState, useEffect, useRef } from 'react';
+import LoginGate, { SESSION_TOKEN_KEY } from './LoginGate.jsx';
+import AdminUsersPanel from './AdminUsersPanel.jsx';
+
+const NAV_ITEMS = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'space_dashboard' },
+  { id: 'calendar', label: 'Calendar', icon: 'calendar_today' },
+  { id: 'tasks', label: 'Tasks & Work', icon: 'check_circle' },
+  { id: 'projects', label: 'Projects', icon: 'folder_open' },
+  { id: 'habits', label: 'Habits & Fitness', icon: 'local_fire_department' },
+  { id: 'reading', label: 'Reading', icon: 'menu_book' },
+  { id: 'journal', label: 'Journal', icon: 'edit_note' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
+];
+
+const INITIAL_TASKS = [];
+
+const INITIAL_HABITS = [];
+
+const INITIAL_TIMELINE = [];
+
+const WEEKLY_DATA = [
+  { day: 'Mon', pct: 0 },
+  { day: 'Tue', pct: 0 },
+  { day: 'Wed', pct: 0 },
+  { day: 'Thu', pct: 0 },
+  { day: 'Fri', pct: 0 },
+  { day: 'Sat', pct: 0 },
+  { day: 'Sun', pct: 0 },
+];
+
+const INITIAL_PROJECTS = [];
+
+function ProjectWhiteboardCanvas({ boardId, sketchDataUrl, onSaveSketch, darkMode }) {
+  const canvasRef = useRef(null);
+  const isDrawingRef = useRef(false);
+  const [brushColor, setBrushColor] = useState('plum');
+  const [brushSize, setBrushSize] = useState(3);
+  const [isEraser, setIsEraser] = useState(false);
+
+  const COLOR_MAP = {
+    plum: darkMode ? '#D3BBFF' : '#5300B7',
+    coral: darkMode ? '#FFB3B6' : '#BA0035',
+    emerald: darkMode ? '#95F8A7' : '#006E2C',
+    ink: darkMode ? '#EAE1DA' : '#1F1B17',
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (sketchDataUrl) {
+      const img = new Image();
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      };
+      img.src = sketchDataUrl;
+    }
+  }, [boardId, sketchDataUrl]);
+
+  function getCoords(e) {
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+    };
+  }
+
+  function startDraw(e) {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const { x, y } = getCoords(e);
+    isDrawingRef.current = true;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+  }
+
+  function draw(e) {
+    if (!isDrawingRef.current) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const { x, y } = getCoords(e);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = isEraser ? brushSize * 4 : brushSize;
+    if (isEraser) {
+      ctx.globalCompositeOperation = 'destination-out';
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = COLOR_MAP[brushColor] || COLOR_MAP.ink;
+    }
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  }
+
+  function endDraw() {
+    if (!isDrawingRef.current) return;
+    isDrawingRef.current = false;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.globalCompositeOperation = 'source-over';
+    onSaveSketch(canvas.toDataURL('image/png'));
+  }
+
+  function clearCanvas() {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    onSaveSketch(null);
+  }
+
+  return (
+    <div className="flex flex-col gap-gutter-sm">
+      <div className="flex flex-wrap items-center justify-between gap-gutter-sm p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+        <div className="flex flex-wrap items-center gap-gutter-xs">
+          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mr-1" data-design-text-token="label-sm">Pen:</span>
+          {[
+            { id: 'plum', label: 'Plum', cls: 'bg-light-primary dark:bg-dark-primary' },
+            { id: 'coral', label: 'Coral', cls: 'bg-light-secondary dark:bg-dark-secondary' },
+            { id: 'emerald', label: 'Emerald', cls: 'bg-light-success-container dark:bg-dark-success-container border border-light-outline dark:border-dark-outline' },
+            { id: 'ink', label: 'Ink', cls: 'bg-light-on-surface dark:bg-dark-on-surface' },
+          ].map(c => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => { setBrushColor(c.id); setIsEraser(false); }}
+              aria-label={`${c.label} pen`}
+              className={`w-6 h-6 rounded-full ${c.cls} transition-transform ${!isEraser && brushColor === c.id ? 'ring-2 ring-offset-2 ring-light-primary dark:ring-dark-primary scale-110' : ''}`}
+            />
+          ))}
+          <div className="h-4 w-px bg-light-outline-variant dark:bg-dark-outline-variant mx-1"></div>
+          {[2, 4, 8].map(sz => (
+            <button
+              key={sz}
+              type="button"
+              onClick={() => { setBrushSize(sz); setIsEraser(false); }}
+              className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm transition-colors ${!isEraser && brushSize === sz ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary' : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant'}`}
+            >
+              <span data-design-text-token="label-sm">{sz}px</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-gutter-xs">
+          <button
+            type="button"
+            onClick={() => setIsEraser(prev => !prev)}
+            className={`inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full font-label text-label-sm transition-colors ${isEraser ? 'bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary' : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant'}`}
+          >
+            <span className="material-symbols-outlined text-[14px]">ink_eraser</span>
+            <span data-design-text-token="label-sm">Eraser</span>
+          </button>
+          <button
+            type="button"
+            onClick={clearCanvas}
+            className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-secondary hover:text-light-on-secondary dark:hover:bg-dark-secondary dark:hover:text-dark-on-secondary font-label text-label-sm transition-colors"
+          >
+            <span className="material-symbols-outlined text-[14px]">delete_sweep</span>
+            <span data-design-text-token="label-sm">Clear</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="relative rounded-lg border border-dashed border-light-outline dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest overflow-hidden">
+        <canvas
+          ref={canvasRef}
+          width={860}
+          height={280}
+          onMouseDown={startDraw}
+          onMouseMove={draw}
+          onMouseUp={endDraw}
+          onMouseLeave={endDraw}
+          onTouchStart={startDraw}
+          onTouchMove={draw}
+          onTouchEnd={endDraw}
+          className="w-full h-[220px] sm:h-[260px] cursor-crosshair touch-none block"
+        />
+        {!sketchDataUrl && (
+          <span className="pointer-events-none absolute bottom-2 right-3 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant opacity-70" data-design-text-token="label-sm">
+            Draw freely on this board
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const COLOR_THEMES = [
+  { id: 'vellum-light', name: 'Vellum Parchment', mode: 'light', description: 'Warm parchment & espresso plum', swatches: ['#FFF8F5', '#5300B7', '#BA0035'] },
+  { id: 'sage-light', name: 'Sage & Linen', mode: 'light', description: 'Botanical sage & warm terracotta', swatches: ['#F4F7F4', '#166534', '#B45309'] },
+  { id: 'espresso-dark', name: 'Espresso Plum', mode: 'dark', description: 'Deep espresso & soft lavender', swatches: ['#17130F', '#D3BBFF', '#FFB3B6'] },
+  { id: 'midnight-dark', name: 'Midnight Indigo', mode: 'dark', description: 'Oceanic navy & crisp sky cyan', swatches: ['#0B111E', '#7DD3FC', '#F9A8D4'] },
+];
+
+function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
+  const s = initialState || {};
+  const [themeId, setThemeId] = useState(s.themeId || 'vellum-light');
+  const [lastLightTheme, setLastLightTheme] = useState('vellum-light');
+  const [lastDarkTheme, setLastDarkTheme] = useState('espresso-dark');
+  const darkMode = themeId === 'espresso-dark' || themeId === 'midnight-dark';
+  const [deviceMode, setDeviceMode] = useState(() => {
+    try { return localStorage.getItem('daybook_device_mode') || 'auto'; } catch { return 'auto'; }
+  });
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }));
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const selectDeviceMode = (nextMode) => {
+    setDeviceMode(nextMode);
+    try { localStorage.setItem('daybook_device_mode', nextMode); } catch {}
+  };
+  const resolvedDevice = deviceMode !== 'auto'
+    ? deviceMode
+    : (viewport.w < 640
+      ? 'phone'
+      : (viewport.w < 1180
+        ? (viewport.h >= viewport.w ? 'tablet-portrait' : 'tablet-landscape')
+        : 'pc'));
+  const isPhone = resolvedDevice === 'phone';
+  const isTabletPortrait = resolvedDevice === 'tablet-portrait';
+  const isTabletLandscape = resolvedDevice === 'tablet-landscape';
+  const isPC = resolvedDevice === 'pc';
+  const [activeNav, setActiveNav] = useState('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [tasks, setTasks] = useState(() => (Array.isArray(s.tasks) ? s.tasks : INITIAL_TASKS));
+  const [habits, setHabits] = useState(() => (Array.isArray(s.habits) ? s.habits : INITIAL_HABITS));
+  const [timeline, setTimeline] = useState(() => (Array.isArray(s.timeline) ? s.timeline : INITIAL_TIMELINE));
+  const [timelineDay, setTimelineDay] = useState('Today');
+  const [selectedBlockId, setSelectedBlockId] = useState(null);
+  const [draggedBlockId, setDraggedBlockId] = useState(null);
+  const [quickInput, setQuickInput] = useState('');
+  const [waterGlasses, setWaterGlasses] = useState(() => (typeof s.waterGlasses === 'number' ? s.waterGlasses : 0));
+  const [pagesRead, setPagesRead] = useState(() => (typeof s.pagesRead === 'number' ? s.pagesRead : 0));
+  const [shiftMinutes, setShiftMinutes] = useState(0);
+  const [dayClosed, setDayClosed] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [now, setNow] = useState(() => new Date());
+
+  // Multi-page states
+  const [calendarView, setCalendarView] = useState('month');
+  const [selectedDay, setSelectedDay] = useState(26);
+  const [calendarEvents, setCalendarEvents] = useState(() => (Array.isArray(s.calendarEvents) ? s.calendarEvents : []));
+  const [newEventTitle, setNewEventTitle] = useState('');
+  const [newEventTone, setNewEventTone] = useState('primary');
+  const [dayMoods, setDayMoods] = useState(() => (s.dayMoods && typeof s.dayMoods === 'object' ? s.dayMoods : {}));
+  const [boardNotes, setBoardNotes] = useState(() => (Array.isArray(s.boardNotes) ? s.boardNotes : []));
+  const [newNoteText, setNewNoteText] = useState('');
+  const [selectedMood, setSelectedMood] = useState('Focused');
+  const [selectedStickers, setSelectedStickers] = useState([]);
+  const [journalTitleInput, setJournalTitleInput] = useState('');
+  const [journalInput, setJournalInput] = useState('');
+  const [journalImageInput, setJournalImageInput] = useState('');
+  const [editingJournalId, setEditingJournalId] = useState(null);
+  const [editJournalDraft, setEditJournalDraft] = useState({ title: '', text: '', mood: 'Focused', stickers: [], image: '' });
+  const [journalEntries, setJournalEntries] = useState(() => (Array.isArray(s.journalEntries) ? s.journalEntries : []));
+  const [quotes, setQuotes] = useState(() => (Array.isArray(s.quotes) ? s.quotes : []));
+  const [offlineSyncEnabled, setOfflineSyncEnabled] = useState(true);
+  const [priorityEnergy, setPriorityEnergy] = useState('Low');
+  const [showDeferredTasks, setShowDeferredTasks] = useState(false);
+  const [priorityTimeInput, setPriorityTimeInput] = useState('');
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [selectedWeekDay, setSelectedWeekDay] = useState(5);
+  const [dashboardHabits, setDashboardHabits] = useState(() => (Array.isArray(s.dashboardHabits) ? s.dashboardHabits : []));
+  const [selectedMomentumDay, setSelectedMomentumDay] = useState('Sat');
+  const [energyLevel, setEnergyLevel] = useState('Focused');
+  const [priorityInput, setPriorityInput] = useState('');
+  const [taskViewMode, setTaskViewMode] = useState('list');
+  const [taskFilterTag, setTaskFilterTag] = useState('All');
+  const [hideCompletedTasks, setHideCompletedTasks] = useState(false);
+  const [newTaskTag, setNewTaskTag] = useState('Work');
+  const [newTaskPriority, setNewTaskPriority] = useState('High');
+  const [workTaskInput, setWorkTaskInput] = useState('');
+  const [workTaskLane, setWorkTaskLane] = useState('none');
+  const [newBlockTitle, setNewBlockTitle] = useState('');
+  const [newBlockTime, setNewBlockTime] = useState('');
+  const [newBlockLane, setNewBlockLane] = useState('Morning');
+  const [roadmapItems, setRoadmapItems] = useState(() => (Array.isArray(s.roadmapItems) ? s.roadmapItems : []));
+  const [projects, setProjects] = useState(() => (Array.isArray(s.projects) ? s.projects : INITIAL_PROJECTS));
+  const [activeProjectId, setActiveProjectId] = useState(() => s.activeProjectId ?? null);
+  const [pinnedProjectId, setPinnedProjectId] = useState(() => s.pinnedProjectId ?? null);
+  const [quickJournalInput, setQuickJournalInput] = useState('');
+  const [showNewProjectForm, setShowNewProjectForm] = useState(false);
+  const [newProjectName, setNewProjectName] = useState('');
+  const [newProjectSummary, setNewProjectSummary] = useState('');
+  const [newBoardName, setNewBoardName] = useState('');
+  const [newBoardNoteTone, setNewBoardNoteTone] = useState('primary');
+  const [newProjectTaskTitle, setNewProjectTaskTitle] = useState('');
+  const [newProjectTaskDuration, setNewProjectTaskDuration] = useState('45m');
+  const [projectTaskTargetLane, setProjectTaskTargetLane] = useState('Morning');
+  const [newWorkLogText, setNewWorkLogText] = useState('');
+  const [newWorkLogDuration, setNewWorkLogDuration] = useState('1h');
+  const [newProjectNoteText, setNewProjectNoteText] = useState('');
+  const [newProjectLinkLabel, setNewProjectLinkLabel] = useState('');
+  const [newProjectLinkUrl, setNewProjectLinkUrl] = useState('');
+  const [streakDays, setStreakDays] = useState(() => (typeof s.streakDays === 'number' ? s.streakDays : 0));
+  const [streakCheckedInToday, setStreakCheckedInToday] = useState(() => Boolean(s.streakCheckedInToday));
+  const [dailySteps, setDailySteps] = useState(() => (typeof s.dailySteps === 'number' ? s.dailySteps : 0));
+  const [newHabitName, setNewHabitName] = useState('');
+  const [newHabitMeta, setNewHabitMeta] = useState('15 min');
+  const [claimedBadges, setClaimedBadges] = useState(() => (Array.isArray(s.claimedBadges) ? s.claimedBadges : []));
+  const [books, setBooks] = useState(() => (Array.isArray(s.books) ? s.books : []));
+  const [selectedBookId, setSelectedBookId] = useState(() => s.selectedBookId ?? null);
+  const [showAddBookForm, setShowAddBookForm] = useState(false);
+  const [newBookTitle, setNewBookTitle] = useState('');
+  const [newBookAuthor, setNewBookAuthor] = useState('');
+  const [newBookPages, setNewBookPages] = useState('280');
+  const [newBookTone, setNewBookTone] = useState('plum');
+  const [newQuoteText, setNewQuoteText] = useState('');
+  const [customPagesInput, setCustomPagesInput] = useState('10');
+
+  const totalPages = 312;
+  const waterGoal = 8;
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) root.classList.add('dark');
+    else root.classList.remove('dark');
+    root.setAttribute('data-theme', themeId);
+  }, [themeId, darkMode]);
+
+  // Auto-save profile state to backend
+  const skipFirstSaveRef = useRef(true);
+  useEffect(() => {
+    if (!authToken) return;
+    if (skipFirstSaveRef.current) {
+      skipFirstSaveRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      const payload = {
+        tasks,
+        habits,
+        timeline,
+        waterGlasses,
+        pagesRead,
+        calendarEvents,
+        dayMoods,
+        boardNotes,
+        journalEntries,
+        quotes,
+        dashboardHabits,
+        roadmapItems,
+        projects,
+        activeProjectId,
+        pinnedProjectId,
+        streakDays,
+        streakCheckedInToday,
+        dailySteps,
+        claimedBadges,
+        books,
+        selectedBookId,
+        themeId,
+      };
+      fetch('/api/profile/state', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ state: payload }),
+      }).catch(() => {});
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [
+    authToken,
+    tasks,
+    habits,
+    timeline,
+    waterGlasses,
+    pagesRead,
+    calendarEvents,
+    dayMoods,
+    boardNotes,
+    journalEntries,
+    quotes,
+    dashboardHabits,
+    roadmapItems,
+    projects,
+    activeProjectId,
+    pinnedProjectId,
+    streakDays,
+    streakCheckedInToday,
+    dailySteps,
+    claimedBadges,
+    books,
+    selectedBookId,
+    themeId,
+  ]);
+
+  function selectTheme(nextThemeId) {
+    setThemeId(nextThemeId);
+    if (nextThemeId === 'espresso-dark' || nextThemeId === 'midnight-dark') {
+      setLastDarkTheme(nextThemeId);
+    } else {
+      setLastLightTheme(nextThemeId);
+    }
+  }
+
+  function toggleLightDark() {
+    if (darkMode) {
+      setThemeId(lastLightTheme);
+    } else {
+      setThemeId(lastDarkTheme);
+    }
+  }
+
+  function showToast(msg) {
+    setToast(msg);
+    setTimeout(() => {
+      setToast(prev => (prev === msg ? null : prev));
+    }, 2600);
+  }
+
+  const timeString = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const completedTasks = tasks.filter(t => t.done).length;
+  const completedHabits = habits.filter(h => h.done).length;
+  const totalItems = tasks.length + habits.length;
+  const completedTotal = completedTasks + completedHabits;
+  const dailyPercent = Math.round((completedTotal / Math.max(totalItems, 1)) * 100);
+  const readingPercent = Math.min(100, Math.round((pagesRead / totalPages) * 100));
+  const waterPercent = Math.min(100, Math.round((waterGlasses / waterGoal) * 100));
+
+  const ringRadius = 56;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference - (dailyPercent / 100) * ringCircumference;
+
+  function toggleTask(id) {
+    setTasks(prev =>
+      prev.map(t => {
+        if (t.id === id) {
+          const next = !t.done;
+          showToast(next ? `Completed "${t.title}"` : `Reopened "${t.title}"`);
+          return { ...t, done: next, status: next ? 'done' : 'todo' };
+        }
+        return t;
+      })
+    );
+  }
+
+  function moveTaskStatus(id, nextStatus) {
+    setTasks(prev =>
+      prev.map(t => {
+        if (t.id === id) {
+          const nextDone = nextStatus === 'done';
+          showToast(`Moved "${t.title}" to ${nextStatus === 'in_progress' ? 'In Progress' : nextStatus === 'done' ? 'Done' : 'To Do'}`);
+          return { ...t, status: nextStatus, done: nextDone };
+        }
+        return t;
+      })
+    );
+  }
+
+  function deleteTask(id) {
+    setTasks(prev => prev.filter(t => t.id !== id));
+    showToast('Task removed');
+  }
+
+  function bumpRoadmap(id) {
+    setRoadmapItems(prev =>
+      prev.map(item => {
+        if (item.id === id) {
+          const nextPct = item.pct >= 100 ? 60 : Math.min(100, item.pct + 10);
+          const nextStatus = nextPct === 100 ? 'Shipped' : nextPct >= 80 ? 'On Track' : 'In Progress';
+          showToast(`${item.label}: ${nextPct}%`);
+          return { ...item, pct: nextPct, status: nextStatus };
+        }
+        return item;
+      })
+    );
+  }
+
+  function toggleHabit(id) {
+    setHabits(prev =>
+      prev.map(h => {
+        if (h.id === id) {
+          const next = !h.done;
+          showToast(next ? `Logged ${h.name}` : `Unchecked ${h.name}`);
+          return { ...h, done: next };
+        }
+        return h;
+      })
+    );
+  }
+
+  function parseTimeFromText(raw) {
+    const match = raw.match(/\s+(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm))$/i) || raw.match(/\s+at\s+(\d{1,2}(?::\d{2})?)$/i);
+    if (!match) return { title: raw, time: '' };
+    return {
+      title: raw.slice(0, match.index).trim(),
+      time: match[1].trim(),
+    };
+  }
+
+  function inferLaneFromTime(timeStr) {
+    if (!timeStr) return 'Morning';
+    const lower = timeStr.toLowerCase();
+    const num = parseInt(lower, 10);
+    if (lower.includes('pm') && num !== 12) {
+      return num + 12 >= 17 ? 'Evening' : 'Afternoon';
+    }
+    if (lower.includes('am')) return 'Morning';
+    if (num >= 17 || (num >= 1 && num <= 4)) return 'Evening';
+    if (num >= 12) return 'Afternoon';
+    return 'Morning';
+  }
+
+  function handleQuickCapture() {
+    const trimmed = quickInput.trim();
+    if (!trimmed) return;
+    const parsed = parseTimeFromText(trimmed);
+    const newId = Date.now();
+    setTasks(prev => [
+      {
+        id: newId,
+        title: parsed.title,
+        tag: 'Inbox',
+        time: parsed.time,
+        duration: '45m',
+        priority: 'Medium',
+        status: 'todo',
+        done: false,
+      },
+      ...prev,
+    ]);
+    if (parsed.time) {
+      const lane = inferLaneFromTime(parsed.time);
+      setTimeline(prev => [
+        ...prev,
+        {
+          id: `b-${newId}`,
+          day: timelineDay,
+          lane,
+          title: parsed.title,
+          start: parsed.time,
+          duration: '45m',
+          tone: 'primary',
+          done: false,
+        },
+      ]);
+      showToast(`Added "${parsed.title}" & scheduled in ${timelineDay} ${lane}`);
+    } else {
+      showToast(`Added "${parsed.title}" to Inbox`);
+    }
+    setQuickInput('');
+  }
+
+  function handleAddWorkTask() {
+    const trimmed = workTaskInput.trim();
+    if (!trimmed) return;
+    const parsed = parseTimeFromText(trimmed);
+    const newId = Date.now();
+    const chosenLane = workTaskLane !== 'none' ? workTaskLane : (parsed.time ? inferLaneFromTime(parsed.time) : null);
+    const defaultStarts = { Morning: '09:30', Afternoon: '15:00', Evening: '19:30' };
+    setTasks(prev => [
+      {
+        id: newId,
+        title: parsed.title,
+        tag: newTaskTag,
+        time: parsed.time || (chosenLane ? defaultStarts[chosenLane] : ''),
+        duration: '45m',
+        priority: newTaskPriority,
+        status: 'todo',
+        done: false,
+        scheduledLane: chosenLane || undefined,
+      },
+      ...prev,
+    ]);
+    if (chosenLane) {
+      setTimeline(prev => [
+        ...prev,
+        {
+          id: `b-${newId}`,
+          day: timelineDay,
+          lane: chosenLane,
+          title: parsed.title,
+          start: parsed.time || defaultStarts[chosenLane],
+          duration: '45m',
+          tone: newTaskPriority === 'High' ? 'secondary' : 'primary',
+          done: false,
+        },
+      ]);
+      showToast(`Added "${parsed.title}" to ${newTaskTag} & ${timelineDay} ${chosenLane}`);
+    } else {
+      showToast(`Added "${parsed.title}" to ${newTaskTag}`);
+    }
+    setWorkTaskInput('');
+  }
+
+  function handleAddTimelineBlock() {
+    const title = newBlockTitle.trim();
+    if (!title) return;
+    const defaultStarts = { Morning: '10:30', Afternoon: '15:30', Evening: '20:00' };
+    const start = newBlockTime.trim() || defaultStarts[newBlockLane] || '10:30';
+    setTimeline(prev => [
+      ...prev,
+      {
+        id: `b-${Date.now()}`,
+        day: timelineDay,
+        lane: newBlockLane,
+        title,
+        start,
+        duration: '45m',
+        tone: 'primary',
+        done: false,
+      },
+    ]);
+    setNewBlockTitle('');
+    setNewBlockTime('');
+    showToast(`Added "${title}" to ${timelineDay} • ${newBlockLane}`);
+  }
+
+  function handleSendGeneralTaskToSchedule(task, lane) {
+    const defaultStarts = { Morning: '09:30', Afternoon: '15:00', Evening: '19:30' };
+    setTimeline(prev => [
+      ...prev,
+      {
+        id: `b-${Date.now()}`,
+        day: timelineDay,
+        lane,
+        title: task.title,
+        start: task.time || defaultStarts[lane] || '10:00',
+        duration: task.duration || '45m',
+        tone: task.priority === 'High' ? 'secondary' : 'primary',
+        done: false,
+      },
+    ]);
+    setTasks(prev => prev.map(t => (t.id === task.id ? { ...t, scheduledLane: lane } : t)));
+    showToast(`Scheduled "${task.title}" in ${timelineDay} ${lane}`);
+  }
+
+  function handleAddWater() {
+    setWaterGlasses(prev => {
+      const next = Math.min(waterGoal, prev + 1);
+      showToast(`Hydration logged (${next}/${waterGoal})`);
+      return next;
+    });
+  }
+
+  function handleLogPages() {
+    setPagesRead(prev => {
+      const next = Math.min(totalPages, prev + 10);
+      showToast(`Reading logged (+10 pages → p. ${next})`);
+      return next;
+    });
+  }
+
+  function handleShiftLate() {
+    setShiftMinutes(prev => prev + 30);
+    showToast('Shifted afternoon blocks +30 min');
+  }
+
+  function moveBlockToLane(id, targetLane) {
+    const block = timeline.find(b => b.id === id);
+    if (!block || block.lane === targetLane) return;
+    setTimeline(prev => prev.map(b => (b.id === id ? { ...b, lane: targetLane } : b)));
+    showToast(`Moved "${block.title}" to ${targetLane}`);
+  }
+
+  function moveBlockToDay(id, targetDay) {
+    const block = timeline.find(b => b.id === id);
+    if (!block || block.day === targetDay) return;
+    setTimeline(prev => prev.map(b => (b.id === id ? { ...b, day: targetDay } : b)));
+    setSelectedBlockId(null);
+    showToast(`Moved "${block.title}" to ${targetDay}`);
+  }
+
+  function getToneClasses(tone) {
+    if (tone === 'secondary') return 'bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary';
+    if (tone === 'success') return 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container';
+    if (tone === 'tertiary') return 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container';
+    return 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary';
+  }
+
+  return (
+    <div className={`min-h-screen flex ${isPhone ? 'flex-col' : 'flex-row'} bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface transition-colors duration-surface-enter ${
+      deviceMode === 'phone' ? 'max-w-[430px] mx-auto border-x border-light-outline-variant dark:border-dark-outline-variant shadow-xl' :
+      deviceMode === 'tablet-portrait' ? 'max-w-[800px] mx-auto border-x border-light-outline-variant dark:border-dark-outline-variant shadow-lg' :
+      deviceMode === 'tablet-landscape' ? 'max-w-[1120px] mx-auto border-x border-light-outline-variant dark:border-dark-outline-variant shadow-lg' : ''
+    }`}>
+
+      {/* Live Toast Notification */}
+      {toast && (
+        <div className="fixed top-4 right-4 z-50 anim-toast pointer-events-none">
+          <div className="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-full bg-light-inverse-surface text-light-inverse-on-surface dark:bg-dark-inverse-surface dark:text-dark-inverse-on-surface shadow-lg">
+            <span className="w-2 h-2 rounded-full bg-light-success dark:bg-dark-success"></span>
+            <span className="font-label text-label-md" data-design-text-token="label-md">{toast}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Tablet & Desktop Sidebar Navigation */}
+      {!isPhone && (
+        <aside className={`flex flex-col shrink-0 min-h-screen bg-light-surface-container-low dark:bg-dark-surface-container-low border-r border-light-outline-variant dark:border-dark-outline-variant justify-between ${
+          isTabletPortrait ? 'w-[76px] px-2 py-gutter-md items-center' :
+          isTabletLandscape ? 'w-52 p-gutter-md' :
+          'w-60 p-gutter-md'
+        }`}>
+          <div className={`flex flex-col gap-gutter-lg ${isTabletPortrait ? 'items-center w-full' : ''}`}>
+            <div className={`flex items-center pt-gutter-xs ${isTabletPortrait ? 'justify-center' : 'px-gutter-sm'}`}>
+              <div className="flex items-center gap-gutter-sm">
+                <div className="w-8 h-8 rounded bg-light-primary dark:bg-dark-primary flex items-center justify-center text-light-on-primary dark:text-dark-on-primary transition-transform duration-state-change hover:scale-105 shrink-0">
+                  <span className="material-symbols-outlined text-[18px]">book_2</span>
+                </div>
+                {!isTabletPortrait && (
+                  <span className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Daybook</span>
+                )}
+              </div>
+            </div>
+
+            <nav aria-label="Primary navigation" className={`flex flex-col gap-gutter-xs ${isTabletPortrait ? 'w-full items-center' : ''}`}>
+              {NAV_ITEMS.map(item => {
+                const isActive = activeNav === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.label}
+                    aria-label={item.label}
+                    onClick={() => {
+                      setActiveNav(item.id);
+                      showToast(`Switched to ${item.label}`);
+                    }}
+                    className={`flex items-center transition-all duration-state-change ${
+                      isTabletPortrait
+                        ? 'w-12 h-12 rounded-xl justify-center'
+                        : 'w-full gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-left hover:translate-x-0.5'
+                    } ${
+                      isActive
+                        ? 'bg-light-surface-variant text-light-on-surface-variant dark:bg-dark-surface-variant dark:text-dark-on-surface-variant font-medium'
+                        : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container'
+                    }`}
+                  >
+                    <span
+                      className={`material-symbols-outlined text-[20px] ${
+                        isActive ? 'text-light-primary dark:text-dark-primary' : ''
+                      }`}
+                      style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+                    >
+                      {item.icon}
+                    </span>
+                    {!isTabletPortrait && (
+                      <span className="font-label text-label-lg" data-design-text-token="label-lg">{item.label}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className={`pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center ${
+            isTabletPortrait ? 'flex-col gap-gutter-sm w-full' : 'justify-between px-gutter-sm'
+          }`}>
+            <div className="flex items-center gap-gutter-sm">
+              <span className="w-2 h-2 rounded-full bg-light-success dark:bg-dark-success anim-pulse-dot"></span>
+              {!isTabletPortrait && (
+                <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Live sync</span>
+              )}
+            </div>
+            <div className={`flex items-center gap-gutter-xs ${isTabletPortrait ? 'flex-col' : ''}`}>
+              <button
+                type="button"
+                aria-label="Lock app"
+                title="Lock Daybook"
+                onClick={onLogout}
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container text-light-on-surface dark:bg-dark-surface-container dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant transition-transform duration-state-change hover:scale-105 hover:border-light-primary dark:hover:border-dark-primary active:scale-95"
+              >
+                <span className="material-symbols-outlined text-[18px]">lock</span>
+              </button>
+              <button
+                type="button"
+                data-component-id="button-icon"
+                data-component-type="button"
+                data-component-variant="icon"
+                aria-label="Toggle light or dark theme"
+                onClick={toggleLightDark}
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container text-light-on-surface dark:bg-dark-surface-container dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant transition-transform duration-state-change hover:scale-105 active:scale-95"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {darkMode ? 'light_mode' : 'dark_mode'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </aside>
+      )}
+
+      {/* Phone Top Bar */}
+      {isPhone && (
+        <header className="flex items-center justify-between px-gutter-md py-gutter-sm bg-light-surface-container-low dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant sticky top-0 z-20">
+          <div className="flex items-center gap-gutter-sm">
+            <button
+              type="button"
+              aria-label="Open navigation menu"
+              onClick={() => setMobileMenuOpen(o => !o)}
+              className="inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface"
+            >
+              <span className="material-symbols-outlined text-[20px]">menu</span>
+            </button>
+            <span className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Daybook</span>
+          </div>
+          <div className="flex items-center gap-gutter-sm">
+            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{timeString}</span>
+            <button
+              type="button"
+              aria-label="Lock app"
+              title="Lock Daybook"
+              onClick={onLogout}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-dark-primary"
+            >
+              <span className="material-symbols-outlined text-[18px]">lock</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Toggle light or dark theme"
+              onClick={toggleLightDark}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant"
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                {darkMode ? 'light_mode' : 'dark_mode'}
+              </span>
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Phone Slide-Down Drawer */}
+      {isPhone && mobileMenuOpen && (
+        <div className="bg-light-surface-container-low dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm anim-enter">
+          <nav aria-label="Mobile sections" className="grid grid-cols-2 gap-gutter-xs">
+            {NAV_ITEMS.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveNav(item.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-left ${
+                  activeNav === item.id
+                    ? 'bg-light-surface-variant text-light-on-surface-variant dark:bg-dark-surface-variant dark:text-dark-on-surface-variant'
+                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
+                <span className="font-label text-label-md" data-design-text-token="label-md">{item.label}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
+      )}
+
+      {/* Main Workspace */}
+      <main className={`flex-1 min-w-0 ${
+        isPhone ? 'px-gutter-md py-gutter-md pb-24' :
+        isTabletPortrait ? 'px-gutter-md py-gutter-lg' :
+        'px-gutter-xl py-gutter-lg'
+      }`}>
+        <div className="max-w-6xl mx-auto flex flex-col gap-gutter-lg">
+          {activeNav === 'dashboard' && (
+            <>
+          {/* LIVING ANIMATED HERO BANNER + 7-DAY WEEK STRIP */}
+          {(() => {
+            const hr = now.getHours();
+            const timePhase = hr >= 5 && hr < 12 ? 'morning' : hr >= 12 && hr < 17 ? 'afternoon' : hr >= 17 && hr < 21 ? 'evening' : 'night';
+            const heroGreeting =
+              timePhase === 'morning'
+                ? 'Good morning.'
+                : timePhase === 'afternoon'
+                  ? 'Good afternoon.'
+                  : timePhase === 'evening'
+                    ? 'Good evening.'
+                    : 'Good night.';
+            const dialPhrase =
+              timePhase === 'morning'
+                ? 'Fresh start ahead'
+                : timePhase === 'afternoon'
+                  ? 'Midday momentum'
+                  : timePhase === 'evening'
+                    ? 'The evening is yours'
+                    : 'Wind down gently';
+            const energySubtitle =
+              priorityEnergy === 'Low'
+                ? timePhase === 'morning'
+                  ? 'Gentle pace this morning. Your list is trimmed to essentials.'
+                  : timePhase === 'night'
+                    ? 'Low energy tonight. Wrap up lightly and rest well.'
+                    : "Low energy today. Your list got shorter, and that's fine."
+                : priorityEnergy === 'Medium'
+                  ? timePhase === 'morning'
+                    ? 'Balanced morning ahead. Focus on your core priorities.'
+                    : timePhase === 'afternoon'
+                      ? 'Steady afternoon rhythm. Keep moving through your core tasks.'
+                      : 'Balanced energy today. Focused on your core priorities.'
+                  : timePhase === 'morning'
+                    ? 'Bright morning energy. Your priority queue is ready.'
+                    : 'Full energy today. All priorities are queued up and ready.';
+
+            return (
+          <section className="overflow-hidden rounded-xl border border-light-outline-variant dark:border-dark-outline-variant anim-enter">
+            <div className="relative bg-light-primary text-light-on-primary dark:bg-dark-surface-container-high dark:text-dark-on-surface p-gutter-lg md:p-gutter-xl">
+              {/* Top-Right Lock Button */}
+              <button
+                type="button"
+                aria-label="Lock Daybook"
+                title="Lock Daybook"
+                onClick={onLogout}
+                className="absolute top-gutter-md right-gutter-md z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container-lowest/20 hover:bg-light-surface-container-lowest/35 dark:bg-dark-surface-container-lowest/50 dark:hover:bg-dark-surface-container-lowest/80 text-light-on-primary dark:text-dark-on-surface border border-light-on-primary/25 dark:border-dark-outline-variant/60 backdrop-blur-sm transition-all active:scale-95"
+              >
+                <span className="material-symbols-outlined text-[16px]">lock</span>
+                <span className="font-label text-label-sm">Lock</span>
+              </button>
+              {/* Animated SVG Time-of-Day Landscape Backdrop */}
+              <svg className="absolute inset-0 w-full h-full pointer-events-none opacity-35 dark:opacity-30" viewBox="0 0 900 320" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0,235 Q220,175 450,225 T900,205 L900,320 L0,320 Z" className="fill-light-primary-container dark:fill-dark-primary-container" />
+                <path d="M0,270 Q260,230 540,270 T900,250 L900,320 L0,320 Z" className="fill-light-surface-variant dark:fill-dark-surface-variant opacity-40" />
+
+                {/* Morning: Rising sun + soft horizon glow + birds */}
+                {timePhase === 'morning' && (
+                  <g>
+                    <circle cx="710" cy="185" r="54" className="fill-light-warning-container dark:fill-dark-warning-container opacity-50 anim-pulse-dot" />
+                    <circle cx="710" cy="185" r="34" className="fill-light-on-primary dark:fill-dark-on-surface opacity-65" />
+                    <path d="M210,76 Q220,66 230,76 Q240,66 250,76" fill="none" strokeWidth="2.2" strokeLinecap="round" className="stroke-light-on-primary dark:stroke-dark-on-surface opacity-55 anim-drift" />
+                    <path d="M265,96 Q273,88 281,96 Q289,88 297,96" fill="none" strokeWidth="2" strokeLinecap="round" className="stroke-light-on-primary dark:stroke-dark-on-surface opacity-45 anim-drift-reverse" />
+                  </g>
+                )}
+
+                {/* Afternoon: High radiant sun + drifting clouds */}
+                {timePhase === 'afternoon' && (
+                  <g>
+                    <circle cx="735" cy="64" r="36" className="fill-light-warning-container dark:fill-dark-warning-container opacity-55 anim-pulse-dot" />
+                    <circle cx="735" cy="64" r="22" className="fill-light-on-primary dark:fill-dark-on-surface opacity-70" />
+                  </g>
+                )}
+
+                {/* Evening: Low dusk sun + warm cottage */}
+                {timePhase === 'evening' && (
+                  <g>
+                    <circle cx="660" cy="212" r="40" className="fill-light-warning-container dark:fill-dark-warning-container opacity-45" />
+                  </g>
+                )}
+
+                {/* Night: Crescent moon + twinkling stars */}
+                {timePhase === 'night' && (
+                  <g>
+                    <circle cx="725" cy="68" r="24" className="fill-light-on-primary dark:fill-dark-on-surface opacity-75" />
+                    <circle cx="736" cy="61" r="21" className="fill-light-primary dark:fill-dark-surface-container-high" />
+                    <circle cx="145" cy="48" r="2.6" className="fill-light-on-primary dark:fill-dark-on-surface opacity-80 anim-pulse-dot" />
+                    <circle cx="285" cy="36" r="2" className="fill-light-on-primary dark:fill-dark-on-surface opacity-65" />
+                    <circle cx="430" cy="58" r="2.8" className="fill-light-on-primary dark:fill-dark-on-surface opacity-80 anim-pulse-dot" />
+                    <circle cx="560" cy="38" r="2.2" className="fill-light-on-primary dark:fill-dark-on-surface opacity-70" />
+                    <circle cx="620" cy="95" r="2" className="fill-light-on-primary dark:fill-dark-on-surface opacity-60 anim-pulse-dot" />
+                  </g>
+                )}
+
+                {/* Drifting clouds */}
+                <g className="anim-drift">
+                  <rect x="105" y="34" width="84" height="22" rx="11" className="fill-light-on-primary dark:fill-dark-on-surface opacity-35" />
+                  <circle cx="135" cy="34" r="14" className="fill-light-on-primary dark:fill-dark-on-surface opacity-35" />
+                </g>
+                <g className="anim-drift-reverse">
+                  <rect x="490" y="28" width="70" height="18" rx="9" className="fill-light-on-primary dark:fill-dark-on-surface opacity-30" />
+                </g>
+                <g className="anim-drift">
+                  <rect x="720" y="54" width="88" height="20" rx="10" className="fill-light-on-primary dark:fill-dark-on-surface opacity-25" />
+                </g>
+                {/* Pine trees & cozy cottage */}
+                <polygon points="520,235 530,202 540,235" className="fill-light-on-primary dark:fill-dark-on-surface opacity-40" />
+                <polygon points="540,238 548,210 556,238" className="fill-light-on-primary dark:fill-dark-on-surface opacity-35" />
+                <g transform="translate(615, 200)">
+                  <rect x="0" y="10" width="24" height="18" rx="2" className="fill-light-on-primary dark:fill-dark-on-surface opacity-45" />
+                  <polygon points="-3,12 12,-2 27,12" className="fill-light-on-primary dark:fill-dark-on-surface opacity-55" />
+                  <rect x="9" y="15" width="6" height="6" rx="1" className="fill-light-warning-container dark:fill-dark-warning-container anim-pulse-dot" />
+                </g>
+                {/* Firefly / star dots */}
+                <circle cx="190" cy="255" r="2.2" className="fill-light-on-primary dark:fill-dark-on-surface opacity-60 anim-pulse-dot" />
+                <circle cx="340" cy="268" r="2" className="fill-light-on-primary dark:fill-dark-on-surface opacity-50" />
+                <circle cx="470" cy="245" r="2.2" className="fill-light-on-primary dark:fill-dark-on-surface opacity-60 anim-pulse-dot" />
+                <circle cx="710" cy="260" r="2" className="fill-light-on-primary dark:fill-dark-on-surface opacity-50" />
+              </svg>
+
+              <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-gutter-lg">
+                <div className="flex flex-col gap-gutter-md flex-1">
+                  <div className="flex flex-wrap items-center gap-gutter-sm">
+                    <span className="font-label text-label-sm px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface tabular-nums" data-design-text-token="label-sm">
+                      SATURDAY • DECEMBER 26
+                    </span>
+                    <span className="inline-flex items-center gap-gutter-xs font-label text-label-sm px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface tabular-nums" data-design-text-token="label-sm">
+                      <span className="w-2 h-2 rounded-full bg-light-success dark:bg-dark-success anim-pulse-dot"></span>
+                      {timeString} • 14°C
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-gutter-xs">
+                    <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-balance" data-design-text-token="display-lg">
+                      {heroGreeting}
+                    </h1>
+                    <p className="font-body text-body-lg opacity-90" data-design-text-token="body-lg">
+                      {energySubtitle}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-gutter-sm pt-gutter-xs">
+                    <span className="inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-full bg-light-surface-container-lowest/20 dark:bg-dark-surface-container-lowest/50 font-label text-label-md tabular-nums" data-design-text-token="label-md">
+                      <span className="material-symbols-outlined text-[16px]">check</span>
+                      {completedTotal} done
+                    </span>
+                    <div className="flex-1 min-w-[220px] max-w-md flex items-center gap-gutter-xs bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface rounded-full pl-gutter-md pr-1.5 py-1 shadow-sm">
+                      <input
+                        type="text"
+                        value={quickInput}
+                        onChange={e => setQuickInput(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleQuickCapture();
+                          }
+                        }}
+                        placeholder="Gym at 5, or capture a quick task..."
+                        className="flex-1 min-w-0 bg-transparent border-0 focus:outline-none focus:ring-0 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant py-1"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleQuickCapture}
+                        aria-label="Add quick task"
+                        className="w-8 h-8 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center transition-transform duration-state-change hover:scale-105 active:scale-95 shrink-0 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">arrow_upward</span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDayClosed(c => !c);
+                        showToast(dayClosed ? 'Reopened daily planning' : 'Day summary locked in');
+                      }}
+                      className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest/20 hover:bg-light-surface-container-lowest/30 dark:bg-dark-surface-container-lowest/50 font-label text-label-md transition-all duration-state-change active:scale-95 shrink-0"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">{dayClosed ? 'check_circle' : 'bedtime'}</span>
+                      <span data-design-text-token="label-md">{dayClosed ? 'Day closed' : 'Close the day'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Glassy 24-Hour Day Dial */}
+                <div className="flex items-center justify-center shrink-0">
+                  <div className="relative w-48 h-48 rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest/90 dark:text-dark-on-surface shadow-lg flex items-center justify-center p-gutter-lg border border-light-outline-variant/40 dark:border-dark-outline-variant">
+                    <svg className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none" viewBox="0 0 128 128" aria-hidden="true">
+                      <circle
+                        cx="64"
+                        cy="64"
+                        r={ringRadius}
+                        fill="none"
+                        strokeWidth="6"
+                        className="stroke-light-surface-container-high dark:stroke-dark-surface-container-highest"
+                      />
+                      <circle
+                        cx="64"
+                        cy="64"
+                        r={ringRadius}
+                        fill="none"
+                        strokeWidth="6"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringOffset}
+                        className="stroke-light-primary dark:stroke-dark-primary transition-all duration-progress-fill ease-progress-fill"
+                      />
+                    </svg>
+                    <div className="relative z-10 flex flex-col items-center text-center gap-1 max-w-[124px]">
+                      <span className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums leading-none" data-design-text-token="headline-lg">
+                        {dayClosed ? '100%' : `${dailyPercent}%`}
+                      </span>
+                      <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">
+                        {dayClosed ? 'Day closed' : 'done today'}
+                      </span>
+                      <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant leading-snug" data-design-text-token="body-sm">
+                        {priorityEnergy === 'Low' || dayClosed ? dialPhrase : `${totalItems - completedTotal} left today`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Attached Week Strip (splits cleanly at month boundaries) */}
+            {(() => {
+              const todayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+              function getChunkContaining(dt) {
+                const dow = dt.getDay(); // 0=Sun..6=Sat
+                const diffToMon = dow === 0 ? -6 : 1 - dow;
+                const mon = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + diffToMon);
+                const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+                const monthStart = new Date(dt.getFullYear(), dt.getMonth(), 1);
+                const monthEnd = new Date(dt.getFullYear(), dt.getMonth() + 1, 0);
+                return {
+                  start: mon < monthStart ? monthStart : mon,
+                  end: sun > monthEnd ? monthEnd : sun,
+                };
+              }
+
+              let chunk = getChunkContaining(todayDate);
+              if (weekOffset > 0) {
+                for (let i = 0; i < weekOffset; i++) {
+                  const nextStart = new Date(chunk.end.getFullYear(), chunk.end.getMonth(), chunk.end.getDate() + 1);
+                  chunk = getChunkContaining(nextStart);
+                }
+              } else if (weekOffset < 0) {
+                for (let i = 0; i < -weekOffset; i++) {
+                  const prevEnd = new Date(chunk.start.getFullYear(), chunk.start.getMonth(), chunk.start.getDate() - 1);
+                  chunk = getChunkContaining(prevEnd);
+                }
+              }
+
+              const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+              const shortNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+              const weekDays = [];
+              for (
+                let d = new Date(chunk.start);
+                d <= chunk.end;
+                d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
+              ) {
+                const isToday =
+                  d.getFullYear() === todayDate.getFullYear() &&
+                  d.getMonth() === todayDate.getMonth() &&
+                  d.getDate() === todayDate.getDate();
+                const isTomorrow =
+                  d.getFullYear() === todayDate.getFullYear() &&
+                  d.getMonth() === todayDate.getMonth() &&
+                  d.getDate() === todayDate.getDate() + 1;
+                const short = shortNames[d.getDay()];
+                weekDays.push({
+                  key: isToday ? 'Today' : isTomorrow ? 'Tomorrow' : short,
+                  label: dayNames[d.getDay()],
+                  short,
+                  date: d,
+                  day: d.getDate(),
+                  monthShort: d.toLocaleString('en-US', { month: 'short' }),
+                  pct: isToday ? dailyPercent : 0,
+                });
+              }
+
+              const firstDay = weekDays[0];
+              const lastDay = weekDays[weekDays.length - 1];
+              const rangeLabel =
+                firstDay.day === lastDay.day
+                  ? `${firstDay.monthShort} ${firstDay.day}`
+                  : `${firstDay.monthShort} ${firstDay.day} — ${lastDay.day}`;
+
+              const activeIdx = Math.min(selectedWeekDay, weekDays.length - 1);
+
+              return (
+            <div className="bg-light-surface-container-low dark:bg-dark-surface-container-lowest border-t border-light-outline-variant dark:border-dark-outline-variant px-gutter-lg py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
+              <div className="flex items-center gap-gutter-sm shrink-0">
+                <button
+                  type="button"
+                  aria-label="Previous week"
+                  onClick={() => setWeekOffset(w => w - 1)}
+                  className="w-7 h-7 rounded-full border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[16px]">chevron_left</span>
+                </button>
+                <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
+                  {rangeLabel}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Next week"
+                  onClick={() => setWeekOffset(w => w + 1)}
+                  className="w-7 h-7 rounded-full border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap lg:flex-nowrap gap-gutter-xs flex-1 min-w-[320px]">
+                {weekDays.map((d, idx) => {
+                  const isSel = activeIdx === idx;
+                  const miniR = 9;
+                  const miniC = 2 * Math.PI * miniR;
+                  const miniOffset = miniC - (d.pct / 100) * miniC;
+                  return (
+                    <button
+                      key={`${d.monthShort}-${d.day}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectedWeekDay(idx);
+                        setSelectedMomentumDay(d.short);
+                        setTimelineDay(d.key);
+                        setSelectedBlockId(null);
+                        showToast(`Switched schedule to ${d.label} ${d.monthShort} ${d.day}`);
+                      }}
+                      className={`flex-1 min-w-[96px] flex items-center justify-between gap-1 px-gutter-sm py-gutter-xs rounded-md transition-all duration-state-change ${
+                        isSel
+                          ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                          : 'bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary'
+                      }`}
+                    >
+                      <div className="flex flex-col items-start leading-tight min-w-0">
+                        <span className={`font-label text-label-sm ${isSel ? 'opacity-90' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`} data-design-text-token="label-sm">{d.label}</span>
+                        <span className="font-headline text-title-sm tabular-nums" data-design-text-token="title-sm">{d.day}</span>
+                      </div>
+                      <svg width="20" height="20" viewBox="0 0 24 24" className="-rotate-90 shrink-0 hidden xl:block" aria-hidden="true">
+                        <circle
+                          cx="12"
+                          cy="12"
+                          r={miniR}
+                          fill="none"
+                          strokeWidth="2.5"
+                          className={isSel ? 'stroke-light-on-primary/30 dark:stroke-dark-on-primary/30' : 'stroke-light-surface-container-high dark:stroke-dark-surface-container-highest'}
+                        />
+                        <circle
+                          cx="12"
+                          cy="12"
+                          r={miniR}
+                          fill="none"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeDasharray={miniC}
+                          strokeDashoffset={miniOffset}
+                          className={isSel ? 'stroke-light-on-primary dark:stroke-dark-on-primary' : 'stroke-light-primary dark:stroke-dark-primary'}
+                        />
+                      </svg>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+              );
+            })()}
+          </section>
+            );
+          })()}
+
+          {/* VIBRANT DYNAMIC METRIC CARDS */}
+          <section aria-label="Daily metric cards" className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch">
+            {/* 1. Water / Hydration — Interactive Glass */}
+            <article
+              data-component-id="card-action"
+              data-component-type="card"
+              data-component-variant="action"
+              role="button"
+              tabIndex={0}
+              aria-label={`Water ${waterGlasses} of ${waterGoal} glasses. Click to add one glass.`}
+              onClick={handleAddWater}
+              onKeyDown={e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleAddWater();
+                }
+              }}
+              className="relative overflow-hidden h-full p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-gutter-sm transition-all duration-state-change hover:-translate-y-0.5 hover:border-light-primary dark:hover:border-dark-primary cursor-pointer select-none anim-enter"
+            >
+              <div className="flex flex-col justify-between h-full gap-gutter-sm min-w-0">
+                <div className="flex items-center gap-gutter-xs">
+                  <span className="inline-flex items-center gap-1 font-label text-label-md text-light-primary dark:text-dark-primary" data-design-text-token="label-md">
+                    <span className="material-symbols-outlined text-[16px]">water_drop</span>
+                    Water
+                  </span>
+                </div>
+                <div className="flex items-baseline gap-1">
+                  <span className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums leading-none" data-design-text-token="headline-lg">
+                    {waterGlasses}
+                  </span>
+                  <span className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-md">
+                    of {waterGoal}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">
+                    {waterGlasses >= waterGoal ? 'Goal reached' : 'Tap to add'}
+                  </span>
+                  {waterGlasses > 0 && (
+                    <button
+                      type="button"
+                      aria-label="Reset water glasses"
+                      onClick={e => {
+                        e.stopPropagation();
+                        setWaterGlasses(0);
+                        showToast('Reset water counter');
+                      }}
+                      className="w-5 h-5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant inline-flex items-center justify-center hover:text-light-primary dark:hover:text-dark-primary"
+                    >
+                      <span className="material-symbols-outlined text-[12px]">restart_alt</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Interactive Water Glass SVG with tick marks & ice cubes */}
+              <div className="shrink-0 flex items-center justify-center">
+                <svg width="64" height="84" viewBox="0 0 68 88" aria-hidden="true">
+                  <defs>
+                    <clipPath id="waterGlassClip">
+                      <polygon points="10,12 58,12 50,80 18,80" />
+                    </clipPath>
+                  </defs>
+                  {/* Glass interior */}
+                  <polygon points="10,12 58,12 50,80 18,80" className="fill-light-surface-container-low dark:fill-dark-surface-container" />
+
+                  {/* Dynamic water fill + ice cubes clipped to glass */}
+                  <g clipPath="url(#waterGlassClip)">
+                    {(() => {
+                      const fillH = Math.max(0, Math.min(64, Math.round((waterPercent / 100) * 64)));
+                      const waterY = 80 - fillH;
+                      return (
+                        <>
+                          <rect
+                            x="8"
+                            y={waterY}
+                            width="52"
+                            height={fillH + 4}
+                            className="fill-light-primary/75 dark:fill-dark-primary/75 transition-all duration-progress-fill"
+                          />
+                          <ellipse
+                            cx="34"
+                            cy={waterY}
+                            rx="22"
+                            ry="3"
+                            className="fill-light-primary-container/60 dark:fill-dark-primary/90 transition-all duration-progress-fill"
+                          />
+                          {waterGlasses > 0 && (
+                            <g className="transition-all duration-progress-fill" style={{ transform: `translateY(${Math.max(0, waterY - 6)}px)` }}>
+                              <rect x="19" y="0" width="8" height="7" rx="1.8" transform="rotate(-10 23 3)" className="fill-light-surface-container-lowest/75 dark:fill-dark-on-surface/40 stroke-light-surface-container-lowest dark:stroke-dark-on-surface/60" strokeWidth="0.8" />
+                              <rect x="30" y="-1" width="8" height="7" rx="1.8" transform="rotate(8 34 2)" className="fill-light-surface-container-lowest/75 dark:fill-dark-on-surface/40 stroke-light-surface-container-lowest dark:stroke-dark-on-surface/60" strokeWidth="0.8" />
+                              <rect x="40" y="1" width="7" height="6.5" rx="1.8" transform="rotate(-6 43 4)" className="fill-light-surface-container-lowest/70 dark:fill-dark-on-surface/35 stroke-light-surface-container-lowest dark:stroke-dark-on-surface/55" strokeWidth="0.8" />
+                            </g>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </g>
+
+                  {/* Glass outline & rim */}
+                  <polygon points="10,12 58,12 50,80 18,80" fill="none" strokeWidth="1.8" strokeLinejoin="round" className="stroke-light-outline dark:stroke-dark-outline" />
+                  <ellipse cx="34" cy="12" rx="24" ry="3.2" fill="none" strokeWidth="1.4" className="stroke-light-outline-variant dark:stroke-dark-outline-variant" />
+
+                  {/* Graduation tick marks on right wall */}
+                  {[22, 30, 38, 46, 54, 62, 70].map((ty, idx) => (
+                    <line key={idx} x1="45" y1={ty} x2="51" y2={ty - 1} strokeWidth="1.2" strokeLinecap="round" className="stroke-light-on-surface-variant/50 dark:stroke-dark-on-surface-variant/60" />
+                  ))}
+                </svg>
+              </div>
+            </article>
+
+            {/* 2. Habits & Fitness */}
+            <article
+              data-component-id="card-elevated"
+              data-component-type="card"
+              data-component-variant="elevated"
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveNav('habits')}
+              onKeyDown={e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setActiveNav('habits');
+                }
+              }}
+              className="h-full p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between gap-gutter-sm transition-all duration-state-change hover:-translate-y-0.5 hover:border-light-primary dark:hover:border-dark-primary cursor-pointer anim-enter"
+            >
+              <div className="flex items-center justify-between gap-gutter-xs">
+                <span className="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-success dark:text-dark-success" data-design-text-token="label-md">
+                  <span className="material-symbols-outlined text-[18px]">directions_run</span>
+                  Habits
+                </span>
+                <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container tabular-nums" data-design-text-token="label-sm">{streakDays}d</span>
+              </div>
+              <div className="flex flex-col gap-gutter-xs">
+                <span className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums" data-design-text-token="headline-md">{completedHabits} / {habits.length}</span>
+                <div className="w-full h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                  <div className="h-full rounded-full bg-light-success dark:bg-dark-success transition-all duration-progress-fill" style={{ width: `${Math.round((completedHabits / Math.max(habits.length, 1)) * 100)}%` }}></div>
+                </div>
+                <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">{habits.length ? `${completedHabits} completed today` : 'No habits yet'}</span>
+              </div>
+            </article>
+
+            {/* 3. Reading Progress */}
+            <article
+              data-component-id="card-action"
+              data-component-type="card"
+              data-component-variant="action"
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveNav('reading')}
+              onKeyDown={e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setActiveNav('reading');
+                }
+              }}
+              className="h-full p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between gap-gutter-sm transition-all duration-state-change hover:-translate-y-0.5 hover:border-light-primary dark:hover:border-dark-primary cursor-pointer anim-enter"
+            >
+              <div className="flex items-center justify-between gap-gutter-xs">
+                <span className="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-secondary dark:text-dark-secondary" data-design-text-token="label-md">
+                  <span className="material-symbols-outlined text-[18px]">menu_book</span>
+                  Reading
+                </span>
+                <button
+                  type="button"
+                  onClick={e => {
+                    e.stopPropagation();
+                    handleLogPages();
+                  }}
+                  className="px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-on-surface-variant dark:bg-dark-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm transition-transform duration-state-change hover:scale-105 active:scale-95"
+                >
+                  <span data-design-text-token="label-sm">+10p</span>
+                </button>
+              </div>
+              <div className="flex flex-col gap-gutter-xs">
+                <span className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums" data-design-text-token="headline-md">{readingPercent}%</span>
+                <div className="w-full h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                  <div className="h-full rounded-full bg-light-secondary dark:bg-dark-secondary transition-all duration-progress-fill" style={{ width: `${readingPercent}%` }}></div>
+                </div>
+                <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate" data-design-text-token="body-sm">p. {pagesRead} / {totalPages}</span>
+              </div>
+            </article>
+
+            {/* 4. Pinned Project */}
+            {(() => {
+              const dashProj = projects.find(p => p.id === pinnedProjectId) || projects[0];
+              const dashProjDone = dashProj ? dashProj.tasks.filter(t => t.done).length : 0;
+              const dashProjTotal = dashProj ? dashProj.tasks.length : 0;
+              const dashProjLogs = dashProj ? dashProj.workLog.length : 0;
+              return (
+                <article
+                  data-component-id="card-elevated"
+                  data-component-type="card"
+                  data-component-variant="elevated"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (dashProj) setActiveProjectId(dashProj.id);
+                    setActiveNav('projects');
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (dashProj) setActiveProjectId(dashProj.id);
+                      setActiveNav('projects');
+                    }
+                  }}
+                  className="h-full p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between gap-gutter-sm transition-all duration-state-change hover:-translate-y-0.5 hover:border-light-primary dark:hover:border-dark-primary cursor-pointer anim-enter"
+                >
+                  <div className="flex items-center justify-between gap-gutter-xs">
+                    <span className="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-tertiary dark:text-dark-tertiary" data-design-text-token="label-md">
+                      <span className="material-symbols-outlined text-[18px]">folder_open</span>
+                      Project
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary" data-design-text-token="label-sm">
+                      <span className="material-symbols-outlined text-[13px]" style={{ fontVariationSettings: "'FILL' 1" }}>push_pin</span>
+                      Pinned
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-gutter-xs">
+                    <span className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-lg">{dashProj ? dashProj.name : 'No project yet'}</span>
+                    <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">{dashProjDone}/{dashProjTotal} tasks • {dashProjLogs} logs</span>
+                  </div>
+                </article>
+              );
+            })()}
+          </section>
+
+          {/* INTERACTIVE "YOUR DAY" SWIMLANE TIMELINE */}
+          <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
+            <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div className="flex flex-col gap-gutter-xs">
+                <div className="flex flex-wrap items-center gap-gutter-sm">
+                  <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">
+                    {(() => {
+                      const fullDayMap = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday' };
+                      return timelineDay === 'Today'
+                        ? 'Your day'
+                        : timelineDay === 'Tomorrow'
+                          ? 'Tomorrow'
+                          : `${fullDayMap[timelineDay] || timelineDay} schedule`;
+                    })()}
+                  </h2>
+                  <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                    {['Today', 'Tomorrow'].map(day => (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() => {
+                          setTimelineDay(day);
+                          setSelectedWeekDay(day === 'Today' ? 5 : 6);
+                          setSelectedMomentumDay(day === 'Today' ? 'Sat' : 'Sun');
+                          setSelectedBlockId(null);
+                        }}
+                        className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm transition-all duration-state-change ${
+                          timelineDay === day
+                            ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                            : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high'
+                        }`}
+                      >
+                        <span data-design-text-token="label-sm">{day}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">
+                  {timeline.filter(b => b.day === timelineDay).length} blocks • click or drag a block to move
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleShiftLate}
+                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container text-light-on-surface dark:bg-dark-surface-container dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md transition-transform duration-state-change hover:scale-105 active:scale-95"
+              >
+                <span className="material-symbols-outlined text-[16px]">schedule</span>
+                <span data-design-text-token="label-md">Running late (+30m)</span>
+              </button>
+            </header>
+
+            <div className="flex flex-col gap-gutter-sm">
+              {['Morning', 'Afternoon', 'Evening'].map(lane => {
+                const blocks = timeline.filter(b => b.day === timelineDay && b.lane === lane);
+                return (
+                  <div
+                    key={lane}
+                    onDragOver={e => e.preventDefault()}
+                    onDrop={e => {
+                      e.preventDefault();
+                      if (draggedBlockId) {
+                        moveBlockToLane(draggedBlockId, lane);
+                        setDraggedBlockId(null);
+                      }
+                    }}
+                    className="grid grid-cols-1 md:grid-cols-12 gap-gutter-sm items-center p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-transparent hover:border-light-outline-variant dark:hover:border-dark-outline-variant transition-colors"
+                  >
+                    <div className="md:col-span-2 flex items-center justify-between md:flex-col md:items-start">
+                      <span className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">{lane}</span>
+                      <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">{blocks.length} blocks</span>
+                    </div>
+                    <div className="md:col-span-10 flex flex-wrap gap-gutter-sm min-h-[44px] items-center">
+                      {blocks.length === 0 ? (
+                        <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant px-gutter-sm" data-design-text-token="body-sm">
+                          Drop a block here or select one to move to {lane}
+                        </span>
+                      ) : (
+                        blocks.map(block => {
+                          const isSelected = selectedBlockId === block.id;
+                          return (
+                            <button
+                              key={block.id}
+                              type="button"
+                              draggable
+                              onDragStart={() => setDraggedBlockId(block.id)}
+                              onDragEnd={() => setDraggedBlockId(null)}
+                              onClick={() => setSelectedBlockId(prev => (prev === block.id ? null : block.id))}
+                              className={`flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md transition-all duration-state-change hover:-translate-y-0.5 text-left cursor-grab active:cursor-grabbing ${getToneClasses(block.tone)} ${
+                                isSelected ? 'ring-2 ring-light-on-surface dark:ring-dark-on-surface shadow-md' : block.active ? 'ring-2 ring-light-primary dark:ring-dark-primary shadow-sm' : ''
+                              }`}
+                            >
+                              {block.active && (
+                                <span className="w-2 h-2 rounded-full bg-light-on-primary-container dark:bg-dark-on-primary-container anim-pulse-dot shrink-0"></span>
+                              )}
+                              <div className="flex flex-col">
+                                <span className="font-label text-label-md" data-design-text-token="label-md">{block.title}</span>
+                                <span className="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">{block.start} • {block.duration}</span>
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Inline Quick-Move Controls for Selected Block */}
+            {selectedBlockId && (() => {
+              const activeBlock = timeline.find(b => b.id === selectedBlockId);
+              if (!activeBlock) return null;
+              const otherDay = activeBlock.day === 'Today' ? 'Tomorrow' : 'Today';
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-gutter-sm p-gutter-sm rounded-md bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant anim-enter">
+                  <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface px-gutter-xs" data-design-text-token="label-md">
+                    Move "{activeBlock.title}":
+                  </span>
+                  <div className="flex flex-wrap items-center gap-gutter-xs">
+                    {['Morning', 'Afternoon', 'Evening'].map(targetLane => (
+                      <button
+                        key={targetLane}
+                        type="button"
+                        disabled={activeBlock.lane === targetLane}
+                        onClick={() => moveBlockToLane(activeBlock.id, targetLane)}
+                        className={`px-gutter-sm py-1 rounded-full font-label text-label-sm transition-all ${
+                          activeBlock.lane === targetLane
+                            ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                            : 'bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-low dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant'
+                        }`}
+                      >
+                        <span data-design-text-token="label-sm">{targetLane}</span>
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => moveBlockToDay(activeBlock.id, otherDay)}
+                      className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary font-label text-label-sm transition-transform hover:scale-105 active:scale-95"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
+                      <span data-design-text-token="label-sm">Move to {otherDay}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+          </section>
+
+          {/* 2-COLUMN WORKSPACE: ADAPTIVE TODAY'S PRIORITIES + WEEKLY MOMENTUM & HABITS */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+            {/* Left Column: Adaptive Today's Priorities */}
+            <div className="lg:col-span-7 flex flex-col gap-gutter-lg">
+              {(() => {
+                const todayTasks = tasks.filter(t => !t.carryoverFrom);
+                const stillOpenTasks = tasks.filter(t => Boolean(t.carryoverFrom));
+                const doneTasks = todayTasks.filter(t => t.done);
+                const pendingTasks = todayTasks.filter(t => !t.done);
+                const totalToday = todayTasks.length;
+
+                const activeCap =
+                  priorityEnergy === 'Low'
+                    ? Math.max(2, Math.ceil(totalToday * 0.35))
+                    : priorityEnergy === 'Medium'
+                      ? Math.max(3, Math.ceil(totalToday * 0.65))
+                      : pendingTasks.length;
+
+                const visiblePending = pendingTasks.slice(0, activeCap);
+                const deferredPending = pendingTasks.slice(activeCap);
+                const visibleToday = [...doneTasks, ...visiblePending];
+                const plannedCount = visibleToday.length;
+                const todayPct = Math.round((doneTasks.length / Math.max(plannedCount, 1)) * 100);
+
+                function handleAddPriorityTask() {
+                  const rawTitle = priorityInput.trim();
+                  if (!rawTitle) return;
+
+                  let cleanTitle = rawTitle;
+                  let finalTime = priorityTimeInput.trim();
+                  if (!finalTime) {
+                    const parsed = parseTimeFromText(rawTitle);
+                    cleanTitle = parsed.title;
+                    finalTime = parsed.time;
+                  }
+
+                  const newId = Date.now();
+                  setTasks(prev => [
+                    {
+                      id: newId,
+                      title: cleanTitle,
+                      tag: 'Priority',
+                      time: finalTime,
+                      duration: '',
+                      priority: priorityEnergy,
+                      status: 'todo',
+                      done: false,
+                    },
+                    ...prev,
+                  ]);
+                  if (finalTime) {
+                    const lane = inferLaneFromTime(finalTime);
+                    setTimeline(prev => [
+                      ...prev,
+                      {
+                        id: `b-${newId}`,
+                        day: timelineDay,
+                        lane,
+                        title: cleanTitle,
+                        start: finalTime,
+                        duration: '45m',
+                        tone: 'primary',
+                        done: false,
+                      },
+                    ]);
+                  }
+                  setPriorityInput('');
+                  setPriorityTimeInput('');
+                  showToast(finalTime ? `Added "${cleanTitle}" (${finalTime}) & scheduled` : `Added "${cleanTitle}"`);
+                }
+
+                return (
+                  <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
+                    <header className="flex flex-col gap-gutter-sm">
+                      <div className="flex items-center justify-between gap-gutter-sm">
+                        <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">Today's priorities</h2>
+                        <div className="inline-flex items-center gap-1.5 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          <span className="material-symbols-outlined text-[16px]">calendar_today</span>
+                          <span className="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">{plannedCount} planned</span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                        <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Energy today</span>
+                        <div
+                          role="group"
+                          aria-label="Energy today"
+                          className="inline-flex items-center p-0.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+                        >
+                          {['Low', 'Medium', 'High'].map(level => {
+                            const isActive = priorityEnergy === level;
+                            return (
+                              <button
+                                key={level}
+                                type="button"
+                                onClick={() => {
+                                  setPriorityEnergy(level);
+                                  showToast(`${level} energy mode — showing ${level === 'Low' ? 'essentials' : level === 'Medium' ? 'balanced load' : 'all tasks'}`);
+                                }}
+                                className={`px-gutter-md py-1 rounded-full font-label text-label-sm transition-all duration-state-change ${
+                                  isActive
+                                    ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                                }`}
+                              >
+                                <span data-design-text-token="label-sm">{level}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="w-full h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill"
+                          style={{ width: `${todayPct}%` }}
+                        ></div>
+                      </div>
+                    </header>
+
+                    {/* Quick-add task bar with optional time */}
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-gutter-xs px-gutter-sm py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors">
+                      <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">add</span>
+                      <input
+                        type="text"
+                        value={priorityInput}
+                        onChange={e => setPriorityInput(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddPriorityTask();
+                          }
+                        }}
+                        placeholder='Add a task. Try "Call mom 5pm"'
+                        className="flex-1 min-w-0 bg-transparent border-0 focus:outline-none focus:ring-0 font-body text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant py-1"
+                      />
+                      <input
+                        type="text"
+                        value={priorityTimeInput}
+                        onChange={e => setPriorityTimeInput(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddPriorityTask();
+                          }
+                        }}
+                        aria-label="Optional time"
+                        placeholder="Time (opt)"
+                        className="w-24 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/70 dark:border-dark-outline-variant/70 rounded-md px-2 py-1 font-label text-label-sm text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none focus:border-light-primary dark:focus:border-dark-primary tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddPriorityTask}
+                        aria-label="Add priority task"
+                        className="w-8 h-8 rounded-md bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-primary hover:text-light-on-primary dark:hover:bg-dark-primary dark:hover:text-dark-on-primary flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">keyboard_return</span>
+                      </button>
+                    </div>
+
+                    {/* Active Today List (Completed + Energy-capped Pending) */}
+                    <div className="flex flex-col divide-y divide-light-outline-variant/50 dark:divide-dark-outline-variant/50">
+                      {visibleToday.map(task => (
+                        <div
+                          key={task.id}
+                          className="group flex items-center justify-between gap-gutter-sm py-gutter-sm transition-all duration-state-change"
+                        >
+                          <label
+                            data-component-id="checkbox-standard"
+                            data-component-type="checkbox"
+                            data-component-variant="standard"
+                            className="flex items-center gap-gutter-sm min-w-0 flex-1 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={task.done}
+                              onChange={() => {
+                                toggleTask(task.id);
+                                if (!task.done && deferredPending.length > 0) {
+                                  showToast(`Completed! Next pending task moved up.`);
+                                }
+                              }}
+                              className="w-5 h-5 rounded-full border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary focus:ring-light-primary bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shrink-0"
+                            />
+                            <span
+                              className={`font-body text-body-md transition-colors duration-state-change ${
+                                task.done
+                                  ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                                  : 'text-light-on-surface dark:text-dark-on-surface'
+                              }`}
+                              data-design-text-token="body-md"
+                            >
+                              {task.title}
+                            </span>
+                          </label>
+                          {task.time && (
+                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0" data-design-text-token="label-sm">
+                              {task.time}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Deferred Pending Tasks Toggle */}
+                    {deferredPending.length > 0 && (
+                      <div className="flex flex-col gap-gutter-xs pt-gutter-xs border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                        <div className="flex items-center justify-between gap-gutter-sm">
+                          <button
+                            type="button"
+                            onClick={() => setShowDeferredTasks(prev => !prev)}
+                            className="inline-flex items-center gap-1.5 font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors"
+                          >
+                            <span data-design-text-token="body-sm">
+                              The rest can wait for a better day • {showDeferredTasks ? 'hide' : `show (${deferredPending.length})`}
+                            </span>
+                          </button>
+                        </div>
+
+                        {showDeferredTasks && (
+                          <div className="flex flex-col divide-y divide-light-outline-variant/40 dark:divide-dark-outline-variant/40 pl-gutter-sm border-l-2 border-light-outline-variant dark:border-dark-outline-variant mt-gutter-xs anim-enter">
+                            {deferredPending.map(task => (
+                              <div key={task.id} className="flex items-center justify-between gap-gutter-sm py-1.5">
+                                <label className="flex items-center gap-gutter-sm min-w-0 flex-1 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={task.done}
+                                    onChange={() => toggleTask(task.id)}
+                                    className="w-4 h-4 rounded-full border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary focus:ring-light-primary bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shrink-0"
+                                  />
+                                  <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">
+                                    {task.title}
+                                  </span>
+                                </label>
+                                {task.time && (
+                                  <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0" data-design-text-token="label-sm">
+                                    {task.time}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Still Open Carryover Section */}
+                    {stillOpenTasks.length > 0 && (
+                      <div className="flex flex-col gap-gutter-xs pt-gutter-sm border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                        <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-sm">Still open</span>
+                        <div className="flex flex-col divide-y divide-light-outline-variant/40 dark:divide-dark-outline-variant/40">
+                          {stillOpenTasks.map(task => (
+                            <div key={task.id} className="flex items-center justify-between gap-gutter-sm py-gutter-xs">
+                              <label className="flex items-center gap-gutter-sm min-w-0 flex-1 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={task.done}
+                                  onChange={() => toggleTask(task.id)}
+                                  className="w-5 h-5 rounded-full border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary focus:ring-light-primary bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shrink-0"
+                                />
+                                <span
+                                  className={`font-body text-body-md ${
+                                    task.done
+                                      ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                                      : 'text-light-on-surface dark:text-dark-on-surface'
+                                  }`}
+                                  data-design-text-token="body-md"
+                                >
+                                  {task.title}
+                                </span>
+                              </label>
+                              <div className="flex items-center gap-gutter-xs shrink-0">
+                                {task.time && (
+                                  <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
+                                    {task.time}
+                                  </span>
+                                )}
+                                <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">
+                                  {task.carryoverFrom}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+            </div>
+
+            {/* Right Column: Quick Reflection & Mood + Habits */}
+            <div className="lg:col-span-5 flex flex-col gap-gutter-lg">
+              <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
+                <header className="flex items-center justify-between gap-gutter-sm">
+                  <div className="flex flex-col">
+                    <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Daily reflection</h2>
+                    <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Check in &amp; save to Journal</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav('journal')}
+                    className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary hover:opacity-90 cursor-pointer shrink-0"
+                  >
+                    <span data-design-text-token="label-sm">Open journal</span>
+                  </button>
+                </header>
+
+                <div className="flex flex-wrap items-center gap-gutter-xs">
+                  {['Focused', 'Calm', 'Energized', 'Grateful'].map(mood => {
+                    const isMood = selectedMood === mood;
+                    return (
+                      <button
+                        key={mood}
+                        type="button"
+                        onClick={() => setSelectedMood(mood)}
+                        className={`px-gutter-sm py-1 rounded-full font-label text-label-sm transition-all duration-state-change cursor-pointer ${
+                          isMood
+                            ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                            : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary'
+                        }`}
+                      >
+                        <span data-design-text-token="label-sm">{mood}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-gutter-xs px-gutter-sm py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant focus-within:border-light-primary dark:focus-within:border-dark-primary">
+                  <input
+                    type="text"
+                    value={quickJournalInput}
+                    onChange={e => setQuickJournalInput(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const trimmed = quickJournalInput.trim();
+                        if (!trimmed) return;
+                        setJournalEntries(prev => [{ id: `j-${Date.now()}`, date: `Today • ${timeString.slice(0, 5)}`, dayLabel: 'Today', mood: selectedMood, stickers: selectedStickers.length ? [...selectedStickers] : ['✨'], title: '', text: trimmed }, ...prev]);
+                        setQuickJournalInput('');
+                        showToast('Saved reflection to Journal');
+                      }
+                    }}
+                    placeholder="One thought from today..."
+                    className="flex-1 min-w-0 bg-transparent border-0 focus:outline-none focus:ring-0 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant py-1"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Save reflection"
+                    onClick={() => {
+                      const trimmed = quickJournalInput.trim();
+                      if (!trimmed) return;
+                      setJournalEntries(prev => [{ id: `j-${Date.now()}`, date: `Today • ${timeString.slice(0, 5)}`, dayLabel: 'Today', mood: selectedMood, stickers: selectedStickers.length ? [...selectedStickers] : ['✨'], title: '', text: trimmed }, ...prev]);
+                      setQuickJournalInput('');
+                      showToast('Saved reflection to Journal');
+                    }}
+                    className="w-7 h-7 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">arrow_upward</span>
+                  </button>
+                </div>
+
+                {journalEntries[0] && (
+                  <div className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/50 dark:border-dark-outline-variant/50 flex flex-col gap-0.5">
+                    <div className="flex items-center justify-between gap-gutter-xs">
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{journalEntries[0].date}</span>
+                      <div className="flex items-center gap-1.5">
+                        {journalEntries[0].stickers && journalEntries[0].stickers.length > 0 && (
+                          <span className="text-body-sm leading-none" aria-hidden="true">{journalEntries[0].stickers.slice(0, 2).join(' ')}</span>
+                        )}
+                        <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">{journalEntries[0].mood}</span>
+                      </div>
+                    </div>
+                    <p className="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface line-clamp-2" data-design-text-token="body-sm">{journalEntries[0].text}</p>
+                  </div>
+                )}
+              </section>
+
+              <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
+                <header className="flex items-center justify-between gap-gutter-sm">
+                  <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Habits</h2>
+                  <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">last 7 days</span>
+                </header>
+
+                <div className="flex flex-col gap-gutter-md">
+                  {dashboardHabits.map(habit => (
+                    <div key={habit.id} className="flex items-center justify-between gap-gutter-sm">
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-sm">
+                          {habit.title}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">
+                          <span className="material-symbols-outlined text-[15px] text-light-secondary dark:text-dark-secondary">local_fire_department</span>
+                          {habit.streak} day streak
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {habit.days.map((state, dayIdx) => (
+                          <button
+                            key={dayIdx}
+                            type="button"
+                            aria-label={`${habit.title} day ${dayIdx + 1}: ${state}`}
+                            onClick={() => {
+                              setDashboardHabits(prev =>
+                                prev.map(h => {
+                                  if (h.id !== habit.id) return h;
+                                  const freezeCount = h.days.filter(d => d === 'freeze').length;
+                                  const current = h.days[dayIdx];
+                                  let next = 'done';
+                                  if (current === 'done') {
+                                    next = freezeCount < 2 ? 'freeze' : 'empty';
+                                  } else if (current === 'freeze') {
+                                    next = 'empty';
+                                  } else {
+                                    next = 'done';
+                                  }
+                                  const nextDays = h.days.map((d, idx) => (idx === dayIdx ? next : d));
+                                  const delta = next === 'done' && current !== 'done' ? 1 : current === 'done' && next !== 'done' ? -1 : 0;
+                                  showToast(
+                                    next === 'freeze'
+                                      ? `Streak freeze applied (${freezeCount + 1}/2 this week)`
+                                      : next === 'done'
+                                        ? `Checked off ${h.title}`
+                                        : `Cleared day ${dayIdx + 1}`
+                                  );
+                                  return { ...h, streak: Math.max(0, h.streak + delta), days: nextDays };
+                                })
+                              );
+                            }}
+                            className={`w-6 h-6 rounded-sm flex items-center justify-center transition-all duration-state-change hover:scale-110 ${
+                              state === 'done'
+                                ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                                : state === 'freeze'
+                                  ? 'bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary'
+                                  : 'bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant'
+                            }`}
+                          >
+                            {state === 'freeze' && <span className="material-symbols-outlined text-[14px]">ac_unit</span>}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-gutter-sm border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex items-center gap-1.5 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  <span className="material-symbols-outlined text-[15px] text-light-primary dark:text-dark-primary shrink-0">ac_unit</span>
+                  <span className="font-body text-body-sm" data-design-text-token="body-sm">
+                    Miss a day and your streak freezes. You get 2 a week.
+                  </span>
+                </div>
+              </section>
+            </div>
+          </div>
+            </>
+          )}
+
+          {/* CALENDAR VIEW */}
+          {activeNav === 'calendar' && (
+            <div className="flex flex-col gap-gutter-lg anim-enter">
+              {/* Animated Calendar Hero Banner */}
+              <header className="relative overflow-hidden rounded-xl bg-light-primary text-light-on-primary dark:bg-dark-surface-container-high dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+                <svg className="absolute inset-0 w-full h-full pointer-events-none opacity-25" viewBox="0 0 900 180" preserveAspectRatio="none" aria-hidden="true">
+                  <path d="M0,145 Q240,100 480,140 T900,120 L900,180 L0,180 Z" className="fill-light-primary-container dark:fill-dark-primary-container" />
+                  <g className="anim-drift">
+                    <rect x="140" y="28" width="76" height="16" rx="8" className="fill-light-on-primary dark:fill-dark-on-surface opacity-40" />
+                  </g>
+                  <g className="anim-float">
+                    <circle cx="720" cy="48" r="10" className="fill-light-secondary-container dark:fill-dark-secondary" />
+                  </g>
+                </svg>
+
+                <div className="relative z-10 flex flex-col gap-gutter-xs">
+                  <div className="flex items-center gap-gutter-sm">
+                    <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface" data-design-text-token="label-sm">DECEMBER 2026</span>
+                    <span className="inline-flex items-center gap-1 font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-lowest/20 dark:bg-dark-surface-container-lowest/50 tabular-nums" data-design-text-token="label-sm">
+                      <span className="w-1.5 h-1.5 rounded-full bg-light-success dark:bg-dark-success anim-pulse-dot"></span>
+                      {calendarEvents.length} events • {Object.keys(dayMoods).length} moods logged
+                    </span>
+                  </div>
+                  <h1 className="font-headline text-display-lg-mobile md:text-display-lg" data-design-text-token="display-lg">Calendar & Moods</h1>
+                </div>
+
+                <div className="relative z-10 flex flex-wrap items-center gap-gutter-sm">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDay(26);
+                      showToast('Jumped to Today (Dec 26)');
+                    }}
+                    className="px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface font-label text-label-sm transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <span data-design-text-token="label-sm">Today (Dec 26)</span>
+                  </button>
+                  <div className="inline-flex items-center gap-1 p-1 rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface shadow-sm">
+                    {['month', 'week', 'day'].map(mode => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setCalendarView(mode)}
+                        className={`px-gutter-md py-gutter-xs rounded-full font-label text-label-md capitalize transition-all duration-state-change ${
+                          calendarView === mode
+                            ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                            : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container'
+                        }`}
+                      >
+                        <span data-design-text-token="label-md">{mode}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </header>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+                <section className="lg:col-span-8 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                  {calendarView === 'month' && (
+                    <>
+                      <div className="grid grid-cols-7 gap-gutter-xs text-center">
+                        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => (
+                          <span key={d} className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant py-gutter-xs" data-design-text-token="label-sm">{d}</span>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-7 gap-gutter-xs">
+                        <div className="h-24 rounded-md bg-light-surface-container-low/50 dark:bg-dark-surface-container/30"></div>
+                        {Array.from({ length: 31 }, (_, i) => i + 1).map(day => {
+                          const dayEvents = calendarEvents.filter(e => e.day === day);
+                          const isSelected = selectedDay === day;
+                          const isToday = day === 26;
+                          return (
+                            <button
+                              key={day}
+                              type="button"
+                              onClick={() => setSelectedDay(day)}
+                              className={`h-24 p-gutter-xs rounded-md border text-left flex flex-col justify-between transition-all duration-state-change hover:-translate-y-0.5 hover:shadow-sm ${
+                                isSelected
+                                  ? 'border-light-primary dark:border-dark-primary bg-light-surface-variant/60 dark:bg-dark-surface-variant/60 ring-1 ring-light-primary dark:ring-dark-primary'
+                                  : 'border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-low dark:bg-dark-surface-container hover:border-light-outline dark:hover:border-dark-outline'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between w-full">
+                                <span className={`inline-flex items-center gap-1 font-label text-label-sm tabular-nums px-1.5 py-0.5 rounded-full ${isToday ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary' : 'text-light-on-surface dark:text-dark-on-surface'}`} data-design-text-token="label-sm">
+                                  {isToday && <span className="w-1.5 h-1.5 rounded-full bg-light-on-primary dark:bg-dark-on-primary anim-pulse-dot"></span>}
+                                  {day}
+                                </span>
+                                {dayMoods[day] && <span className="text-sm leading-none">{dayMoods[day]}</span>}
+                              </div>
+                              <div className="flex flex-col gap-0.5 w-full overflow-hidden">
+                                {dayEvents.slice(0, 2).map(ev => (
+                                  <span
+                                    key={ev.id}
+                                    className={`w-full truncate px-1.5 py-0.5 rounded-sm font-label text-label-sm leading-tight ${getToneClasses(ev.tone)}`}
+                                    data-design-text-token="label-sm"
+                                  >
+                                    {ev.title}
+                                  </span>
+                                ))}
+                                {dayEvents.length > 2 && (
+                                  <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums px-1" data-design-text-token="label-sm">
+                                    +{dayEvents.length - 2} more
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+
+                  {calendarView === 'week' && (
+                    <div className="flex flex-col gap-gutter-sm">
+                      {[21, 22, 23, 24, 25, 26, 27].map((day, idx) => {
+                        const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+                        const dayEvents = calendarEvents.filter(e => e.day === day);
+                        return (
+                          <button
+                            key={day}
+                            type="button"
+                            onClick={() => setSelectedDay(day)}
+                            className={`flex items-center justify-between p-gutter-md rounded-md border text-left transition-all duration-state-change hover:-translate-y-0.5 ${
+                              selectedDay === day
+                                ? 'border-light-primary dark:border-dark-primary bg-light-surface-variant/40 dark:bg-dark-surface-variant/40'
+                                : 'border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container'
+                            }`}
+                          >
+                            <div className="flex items-center gap-gutter-md">
+                              <span className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface w-20 tabular-nums" data-design-text-token="title-md">{names[idx]} {day}</span>
+                              <span className="text-base">{dayMoods[day] || '·'}</span>
+                              <span className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">
+                                {dayEvents.length > 0 ? dayEvents.map(e => e.title).join(' • ') : 'Open focus day'}
+                              </span>
+                            </div>
+                            <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
+                              {dayEvents.length} events
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {calendarView === 'day' && (
+                    <div className="flex flex-col gap-gutter-sm">
+                      <div className="flex items-center justify-between pb-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+                        <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">December {selectedDay}, 2026</h2>
+                        <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">Mood: {dayMoods[selectedDay] || 'Unset'}</span>
+                      </div>
+                      {timeline.map(block => (
+                        <div key={block.id} className={`flex items-center justify-between p-gutter-md rounded-md ${getToneClasses(block.tone)}`}>
+                          <span className="font-label text-label-md" data-design-text-token="label-md">{block.title}</span>
+                          <span className="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">{block.start} • {block.duration}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="lg:col-span-4 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                  <header className="flex items-center justify-between">
+                    <div className="flex items-center gap-gutter-xs">
+                      <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Dec {selectedDay}</h2>
+                      {dayMoods[selectedDay] && <span className="text-lg">{dayMoods[selectedDay]}</span>}
+                    </div>
+                    <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-on-surface-variant dark:bg-dark-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
+                      {calendarEvents.filter(e => e.day === selectedDay).length} events
+                    </span>
+                  </header>
+
+                  {/* Interactive Mood Stamp Picker */}
+                  <div className="flex flex-col gap-gutter-xs p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container">
+                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Stamp mood for Dec {selectedDay}</span>
+                    <div className="flex items-center justify-between gap-1">
+                      {['🎯', '🌿', '🔥', '✨', '☕', '😊'].map(emoji => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => {
+                            setDayMoods(prev => ({ ...prev, [selectedDay]: emoji }));
+                            showToast(`Stamped ${emoji} on Dec ${selectedDay}`);
+                          }}
+                          className={`w-9 h-9 rounded-full flex items-center justify-center text-base transition-transform hover:scale-110 active:scale-95 ${
+                            dayMoods[selectedDay] === emoji
+                              ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                              : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low'
+                          }`}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-gutter-sm">
+                    {calendarEvents.filter(e => e.day === selectedDay).length === 0 ? (
+                      <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant py-gutter-sm" data-design-text-token="body-md">
+                        Open day — add an event below to schedule Dec {selectedDay}.
+                      </p>
+                    ) : (
+                      calendarEvents.filter(e => e.day === selectedDay).map(ev => (
+                        <div key={ev.id} className={`p-gutter-sm rounded-md flex items-center justify-between gap-gutter-sm transition-transform hover:-translate-y-0.5 ${getToneClasses(ev.tone)}`}>
+                          <div className="flex flex-col min-w-0">
+                            <span className="font-label text-label-md truncate" data-design-text-token="label-md">{ev.title}</span>
+                            <span className="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">{ev.time}</span>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${ev.title}`}
+                            onClick={() => {
+                              setCalendarEvents(prev => prev.filter(item => item.id !== ev.id));
+                              showToast(`Removed "${ev.title}"`);
+                            }}
+                            className="w-6 h-6 rounded-full bg-light-surface-container-lowest/20 hover:bg-light-surface-container-lowest/35 flex items-center justify-center shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-[14px]">close</span>
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="flex flex-col gap-gutter-xs pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant">
+                    <div className="flex items-center gap-gutter-xs">
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Color:</span>
+                      {[
+                        { id: 'primary', cls: 'bg-light-primary dark:bg-dark-primary' },
+                        { id: 'secondary', cls: 'bg-light-secondary dark:bg-dark-secondary' },
+                        { id: 'success', cls: 'bg-light-success dark:bg-dark-success' },
+                        { id: 'tertiary', cls: 'bg-light-warning-container dark:bg-dark-warning-container' },
+                      ].map(t => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          aria-label={`Select ${t.id} color`}
+                          onClick={() => setNewEventTone(t.id)}
+                          className={`w-5 h-5 rounded-full ${t.cls} transition-transform ${newEventTone === t.id ? 'ring-2 ring-offset-2 ring-light-on-surface dark:ring-dark-on-surface scale-110' : ''}`}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-gutter-xs">
+                      <input
+                        type="text"
+                        value={newEventTitle}
+                        onChange={e => setNewEventTitle(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const trimmed = newEventTitle.trim();
+                            if (!trimmed) return;
+                            setCalendarEvents(prev => [...prev, { id: `ev-${Date.now()}`, day: selectedDay, title: trimmed, time: '15:00', tone: newEventTone }]);
+                            setNewEventTitle('');
+                            showToast(`Added "${trimmed}" on Dec ${selectedDay}`);
+                          }
+                        }}
+                        placeholder={`Add event for Dec ${selectedDay}...`}
+                        className="flex-1 min-w-0 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const trimmed = newEventTitle.trim();
+                          if (!trimmed) return;
+                          setCalendarEvents(prev => [...prev, { id: `ev-${Date.now()}`, day: selectedDay, title: trimmed, time: '15:00', tone: newEventTone }]);
+                          setNewEventTitle('');
+                          showToast(`Added "${trimmed}" on Dec ${selectedDay}`);
+                        }}
+                        className="px-gutter-md py-gutter-xs rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm cursor-pointer"
+                      >
+                        <span data-design-text-token="label-sm">Add</span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          )}
+
+          {/* TASKS & WORK VIEW */}
+          {activeNav === 'tasks' && (() => {
+            const taskTags = ['All', 'Deep work', 'Work', 'Planning', 'Inbox'];
+            const filteredTasks = tasks.filter(t => {
+              const tagOk = taskFilterTag === 'All' || t.tag === taskFilterTag;
+              const doneOk = !hideCompletedTasks || !t.done;
+              return tagOk && doneOk;
+            });
+            const taskCompletionPct = Math.round((completedTasks / Math.max(tasks.length, 1)) * 100);
+            const inProgressCount = tasks.filter(t => (t.status || (t.done ? 'done' : 'todo')) === 'in_progress').length;
+            const todoCount = tasks.filter(t => (t.status || (t.done ? 'done' : 'todo')) === 'todo').length;
+
+            return (
+              <div className="flex flex-col gap-gutter-lg anim-enter">
+                {/* Animated Execution Hero Banner */}
+                <header className="relative overflow-hidden rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-lg shadow-sm">
+                  <svg aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full opacity-40 dark:opacity-25" viewBox="0 0 900 220" preserveAspectRatio="none">
+                    <circle cx="800" cy="40" r="110" className="fill-light-surface-variant dark:fill-dark-surface-variant anim-drift" />
+                    <circle cx="670" cy="185" r="75" className="fill-light-warning-container dark:fill-dark-warning-container anim-drift-reverse" />
+                    <circle cx="140" cy="190" r="55" className="fill-light-success-container dark:fill-dark-success-container anim-float" />
+                  </svg>
+
+                  <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-lg">
+                    <div className="flex flex-col gap-gutter-xs max-w-xl">
+                      <div className="flex items-center gap-gutter-sm">
+                        <span className="inline-flex items-center gap-1.5 px-gutter-sm py-0.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm" data-design-text-token="label-sm">
+                          <span className="w-2 h-2 rounded-full bg-light-on-primary dark:bg-dark-on-primary anim-pulse-dot"></span>
+                          EXECUTION &amp; ROADMAP
+                        </span>
+                        <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
+                          {inProgressCount} in progress • {todoCount} queued
+                        </span>
+                      </div>
+                      <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="display-lg">Tasks &amp; Work</h1>
+                      <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">
+                        Prioritize deep work, move tasks across stages, and step your 90-day milestones forward.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-gutter-md">
+                      <div className="flex flex-col gap-gutter-xs px-gutter-md py-gutter-sm rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant min-w-[180px]">
+                        <div className="flex items-center justify-between gap-gutter-sm">
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Sprint progress</span>
+                          <span className="font-label text-label-md font-semibold text-light-primary dark:text-dark-primary tabular-nums" data-design-text-token="label-md">{taskCompletionPct}%</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                          <div className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill" style={{ width: `${taskCompletionPct}%` }}></div>
+                        </div>
+                      </div>
+
+                      <div className="inline-flex items-center p-1 rounded-full bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                        <button
+                          type="button"
+                          onClick={() => setTaskViewMode('list')}
+                          className={`inline-flex items-center gap-1.5 px-gutter-md py-gutter-xs rounded-full font-label text-label-md transition-all ${
+                            taskViewMode === 'list'
+                              ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[16px]">view_list</span>
+                          <span data-design-text-token="label-md">List</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTaskViewMode('board')}
+                          className={`inline-flex items-center gap-1.5 px-gutter-md py-gutter-xs rounded-full font-label text-label-md transition-all ${
+                            taskViewMode === 'board'
+                              ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[16px]">view_kanban</span>
+                          <span data-design-text-token="label-md">Board</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </header>
+
+                {/* Enhanced Quick Capture + Filter Bar */}
+                <section className="flex flex-col gap-gutter-sm p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="flex flex-col md:flex-row items-stretch md:items-center gap-gutter-sm">
+                    <div className="flex-1 flex items-center gap-gutter-sm bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-full px-gutter-md py-gutter-xs">
+                      <span className="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-primary">add_task</span>
+                      <input
+                        type="text"
+                        value={workTaskInput}
+                        onChange={e => setWorkTaskInput(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddWorkTask();
+                          }
+                        }}
+                        placeholder="Capture a new task, bug fix, or milestone (e.g. Ship API 3pm)..."
+                        className="flex-1 bg-transparent border-0 focus:outline-none focus:ring-0 font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-gutter-xs">
+                      <select
+                        aria-label="Task tag"
+                        value={newTaskTag}
+                        onChange={e => setNewTaskTag(e.target.value)}
+                        className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-xs font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
+                      >
+                        <option value="Work">Work</option>
+                        <option value="Deep work">Deep work</option>
+                        <option value="Planning">Planning</option>
+                        <option value="Inbox">Inbox</option>
+                      </select>
+                      <select
+                        aria-label="Task priority"
+                        value={newTaskPriority}
+                        onChange={e => setNewTaskPriority(e.target.value)}
+                        className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-xs font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
+                      >
+                        <option value="High">High priority</option>
+                        <option value="Medium">Medium priority</option>
+                        <option value="Low">Low priority</option>
+                      </select>
+                      <select
+                        aria-label="Schedule block"
+                        value={workTaskLane}
+                        onChange={e => setWorkTaskLane(e.target.value)}
+                        className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-xs font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
+                      >
+                        <option value="none">No schedule block</option>
+                        <option value="Morning">Morning block</option>
+                        <option value="Afternoon">Afternoon block</option>
+                        <option value="Evening">Evening block</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleAddWorkTask}
+                        className="px-gutter-lg py-gutter-xs rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md hover:shadow-md transition-all cursor-pointer"
+                      >
+                        <span data-design-text-token="label-md">Add task</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                    <div className="flex flex-wrap items-center gap-gutter-xs">
+                      {taskTags.map(tag => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => setTaskFilterTag(tag)}
+                          className={`px-gutter-md py-1 rounded-full font-label text-label-sm transition-all ${
+                            taskFilterTag === tag
+                              ? 'bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container'
+                              : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
+                          }`}
+                        >
+                          <span data-design-text-token="label-sm">{tag}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setHideCompletedTasks(prev => !prev)}
+                      className={`inline-flex items-center gap-1.5 px-gutter-md py-1 rounded-full border font-label text-label-sm transition-all ${
+                        hideCompletedTasks
+                          ? 'border-light-primary dark:border-dark-primary bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                          : 'border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[15px]">{hideCompletedTasks ? 'visibility_off' : 'visibility'}</span>
+                      <span data-design-text-token="label-sm">{hideCompletedTasks ? 'Showing active only' : 'Hide completed'}</span>
+                    </button>
+                  </div>
+                </section>
+
+                {/* Main Task Workspace */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+                  <section className={`${taskViewMode === 'board' ? 'lg:col-span-12' : 'lg:col-span-7'} p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md`}>
+                    <div className="flex items-center justify-between gap-gutter-sm">
+                      <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">
+                        {taskViewMode === 'board' ? 'Execution Board' : "Today's Priorities & Inbox"}
+                      </h2>
+                      <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
+                        {filteredTasks.length} {filteredTasks.length === 1 ? 'task' : 'tasks'}
+                      </span>
+                    </div>
+
+                    {taskViewMode === 'list' ? (
+                      <div className="flex flex-col gap-gutter-sm">
+                        {filteredTasks.length === 0 ? (
+                          <div className="p-gutter-lg rounded-md bg-light-surface-container-low dark:bg-dark-surface-container text-center">
+                            <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">No tasks match this filter. Capture one above or switch filters.</p>
+                          </div>
+                        ) : (
+                          filteredTasks.map(task => {
+                            const status = task.status || (task.done ? 'done' : 'todo');
+                            const priority = task.priority || 'Medium';
+                            const priorityClass =
+                              priority === 'High'
+                                ? 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container'
+                                : priority === 'Low'
+                                ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
+                                : 'bg-light-surface-variant text-light-on-surface-variant dark:bg-dark-surface-variant dark:text-dark-on-surface-variant';
+                            return (
+                              <div key={task.id} className="group flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary transition-all">
+                                <label className="flex items-start sm:items-center gap-gutter-sm min-w-0 cursor-pointer flex-1">
+                                  <input
+                                    type="checkbox"
+                                    checked={task.done}
+                                    onChange={() => toggleTask(task.id)}
+                                    className="mt-0.5 sm:mt-0 w-5 h-5 rounded-sm border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shrink-0"
+                                  />
+                                  <div className="flex flex-col gap-0.5 min-w-0">
+                                    <span className={`font-body text-body-md ${task.done ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant' : 'text-light-on-surface dark:text-dark-on-surface'}`} data-design-text-token="body-md">
+                                      {task.title}
+                                    </span>
+                                    <div className="flex flex-wrap items-center gap-gutter-xs">
+                                      <span className={`font-label text-label-sm px-gutter-sm py-0.5 rounded-full ${priorityClass}`} data-design-text-token="label-sm">{priority}</span>
+                                      <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{task.tag}</span>
+                                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
+                                        {task.time} • {task.duration || '45m'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </label>
+
+                                <div className="flex items-center gap-gutter-xs shrink-0 self-end sm:self-center">
+                                  {task.scheduledLane ? (
+                                    <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container" data-design-text-token="label-sm">
+                                      {timelineDay} • {task.scheduledLane}
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSendGeneralTaskToSchedule(task, inferLaneFromTime(task.time))}
+                                      className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container hover:bg-light-primary hover:text-light-on-primary dark:hover:bg-dark-primary dark:hover:text-dark-on-primary font-label text-label-sm transition-colors cursor-pointer"
+                                      title={`Add to ${timelineDay} schedule`}
+                                    >
+                                      <span className="material-symbols-outlined text-[14px]">schedule_send</span>
+                                      <span data-design-text-token="label-sm">Schedule</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => moveTaskStatus(task.id, status === 'todo' ? 'in_progress' : status === 'in_progress' ? 'done' : 'todo')}
+                                    className="px-gutter-sm py-1 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-primary hover:text-light-on-primary dark:hover:bg-dark-primary dark:hover:text-dark-on-primary font-label text-label-sm transition-colors"
+                                    title="Cycle task stage"
+                                  >
+                                    <span data-design-text-token="label-sm">{status === 'in_progress' ? 'In Progress' : status === 'done' ? 'Done' : 'To Do'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteTask(task.id)}
+                                    className="p-1.5 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-secondary hover:text-light-on-secondary dark:hover:bg-dark-secondary dark:hover:text-dark-on-secondary transition-colors"
+                                    title="Remove task"
+                                  >
+                                    <span className="material-symbols-outlined text-[16px]">delete</span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+                        {[
+                          { key: 'todo', label: 'To Do', badge: 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant' },
+                          { key: 'in_progress', label: 'In Progress', badge: 'bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container' },
+                          { key: 'done', label: 'Done', badge: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container' },
+                        ].map(col => {
+                          const colTasks = filteredTasks.filter(t => (t.status || (t.done ? 'done' : 'todo')) === col.key);
+                          return (
+                            <div key={col.key} className="flex flex-col gap-gutter-sm p-gutter-md rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                              <div className="flex items-center justify-between">
+                                <span className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">{col.label}</span>
+                                <span className={`font-label text-label-sm px-gutter-sm py-0.5 rounded-full tabular-nums ${col.badge}`} data-design-text-token="label-sm">{colTasks.length}</span>
+                              </div>
+                              <div className="flex flex-col gap-gutter-sm">
+                                {colTasks.map(task => (
+                                  <article key={task.id} className="p-gutter-sm rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-xs hover:border-light-primary dark:hover:border-dark-primary transition-all">
+                                    <p className={`font-body text-body-md ${task.done ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant' : 'text-light-on-surface dark:text-dark-on-surface'}`} data-design-text-token="body-md">{task.title}</p>
+                                    <div className="flex items-center justify-between gap-gutter-xs">
+                                      <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{task.tag}</span>
+                                      <div className="flex items-center gap-1">
+                                        {col.key !== 'todo' && (
+                                          <button
+                                            type="button"
+                                            onClick={() => moveTaskStatus(task.id, col.key === 'done' ? 'in_progress' : 'todo')}
+                                            className="p-1 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-primary hover:text-light-on-primary dark:hover:bg-dark-primary dark:hover:text-dark-on-primary transition-colors"
+                                            title="Move left"
+                                          >
+                                            <span className="material-symbols-outlined text-[14px]">arrow_back</span>
+                                          </button>
+                                        )}
+                                        {col.key !== 'done' && (
+                                          <button
+                                            type="button"
+                                            onClick={() => moveTaskStatus(task.id, col.key === 'todo' ? 'in_progress' : 'done')}
+                                            className="p-1 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-primary hover:text-light-on-primary dark:hover:bg-dark-primary dark:hover:text-dark-on-primary transition-colors"
+                                            title="Move right"
+                                          >
+                                            <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </article>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Interactive 90-Day Roadmap & Tag Breakdown */}
+                  <div className={`${taskViewMode === 'board' ? 'lg:col-span-12 grid grid-cols-1 md:grid-cols-2 gap-gutter-lg' : 'lg:col-span-5 flex flex-col gap-gutter-lg'}`}>
+                    <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                      <div className="flex items-center justify-between gap-gutter-sm">
+                        <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">90-Day Roadmap</h2>
+                        <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">Tap +10% to update</span>
+                      </div>
+                      <div className="flex flex-col gap-gutter-sm">
+                        {roadmapItems.map(goal => (
+                          <div key={goal.id} className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-gutter-xs">
+                            <div className="flex items-center justify-between gap-gutter-sm">
+                              <span className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-md">{goal.label}</span>
+                              <button
+                                type="button"
+                                onClick={() => bumpRoadmap(goal.id)}
+                                className="px-gutter-sm py-0.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm tabular-nums shrink-0"
+                              >
+                                <span data-design-text-token="label-sm">{goal.pct === 100 ? 'Reset' : '+10%'}</span>
+                              </button>
+                            </div>
+                            <div className="flex items-center justify-between gap-gutter-sm">
+                              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{goal.quarter} • {goal.status}</span>
+                              <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">{goal.pct}%</span>
+                            </div>
+                            <div className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                              <div className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill" style={{ width: `${goal.pct}%` }}></div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+
+                    <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                      <div className="flex items-center justify-between gap-gutter-sm">
+                        <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Focus Mix</h2>
+                        <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">By category</span>
+                      </div>
+                      <div className="flex flex-col gap-gutter-sm">
+                        {['Deep work', 'Work', 'Planning', 'Inbox'].map(cat => {
+                          const count = tasks.filter(t => t.tag === cat).length;
+                          const pct = Math.round((count / Math.max(tasks.length, 1)) * 100);
+                          return (
+                            <div key={cat} className="flex flex-col gap-1">
+                              <div className="flex items-center justify-between">
+                                <span className="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-sm">{cat}</span>
+                                <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{count} ({pct}%)</span>
+                              </div>
+                              <div className="w-full h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                                <div className="h-full rounded-full bg-light-secondary dark:bg-dark-secondary transition-all duration-progress-fill" style={{ width: `${pct}%` }}></div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* PROJECTS VIEW */}
+          {activeNav === 'projects' && (() => {
+            const activeProject = projects.find(p => p.id === activeProjectId) || projects[0] || null;
+            const activeBoard = activeProject
+              ? (activeProject.boards.find(b => b.id === activeProject.activeBoardId) || activeProject.boards[0] || null)
+              : null;
+            const projDoneCount = activeProject ? activeProject.tasks.filter(t => t.done).length : 0;
+            const projPct = activeProject && activeProject.tasks.length ? Math.round((projDoneCount / activeProject.tasks.length) * 100) : 0;
+
+            function updateActiveProject(updater) {
+              if (!activeProject) return;
+              setProjects(prev => prev.map(p => (p.id === activeProject.id ? updater(p) : p)));
+            }
+
+            function handleCreateProject() {
+              const name = newProjectName.trim();
+              if (!name) return;
+              const newId = `proj-${Date.now()}`;
+              const boardId = `b-${Date.now()}`;
+              const created = {
+                id: newId,
+                name,
+                summary: newProjectSummary.trim() || 'New project workspace',
+                status: 'Active',
+                activeBoardId: boardId,
+                boards: [{ id: boardId, name: 'Main Board', sketchDataUrl: null, notes: [] }],
+                tasks: [],
+                workLog: [],
+                notes: [],
+                links: [],
+              };
+              setProjects(prev => [created, ...prev]);
+              setActiveProjectId(newId);
+              setNewProjectName('');
+              setNewProjectSummary('');
+              setShowNewProjectForm(false);
+              showToast(`Created project "${name}"`);
+            }
+
+            function handleAddBoard() {
+              const bName = newBoardName.trim();
+              if (!bName) return;
+              const bId = `b-${Date.now()}`;
+              updateActiveProject(p => ({
+                ...p,
+                activeBoardId: bId,
+                boards: [...p.boards, { id: bId, name: bName, sketchDataUrl: null, notes: [] }],
+              }));
+              setNewBoardName('');
+              showToast(`Added board "${bName}" to ${activeProject.name}`);
+            }
+
+            function handleSendTaskToSchedule(task, lane) {
+              const defaultStarts = { Morning: '09:30', Afternoon: '15:00', Evening: '19:30' };
+              const newBlock = {
+                id: `b-${Date.now()}`,
+                day: timelineDay,
+                lane,
+                title: `${activeProject.name}: ${task.title}`,
+                start: defaultStarts[lane] || '10:00',
+                duration: task.duration || '45m',
+                tone: 'primary',
+                done: false,
+              };
+              setTimeline(prev => [...prev, newBlock]);
+              setTasks(prev => {
+                const exists = prev.some(t => t.title === `${activeProject.name}: ${task.title}`);
+                if (exists) return prev;
+                return [
+                  {
+                    id: Date.now(),
+                    title: `${activeProject.name}: ${task.title}`,
+                    tag: 'Work',
+                    time: defaultStarts[lane] || '10:00',
+                    duration: task.duration || '45m',
+                    priority: 'Medium',
+                    status: 'todo',
+                    done: task.done,
+                    scheduledLane: lane,
+                  },
+                  ...prev,
+                ];
+              });
+              updateActiveProject(p => ({
+                ...p,
+                tasks: p.tasks.map(t => (t.id === task.id ? { ...t, scheduledLane: lane } : t)),
+              }));
+              showToast(`Scheduled "${task.title}" in ${timelineDay} ${lane}`);
+            }
+
+            return (
+              <div className="flex flex-col gap-gutter-lg anim-enter">
+                {/* Hero Header + New Project Button */}
+                <header className="relative overflow-hidden rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-lg shadow-sm">
+                  <svg aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full opacity-40 dark:opacity-25" viewBox="0 0 900 200" preserveAspectRatio="none">
+                    <circle cx="810" cy="40" r="105" className="fill-light-surface-variant dark:fill-dark-surface-variant anim-drift" />
+                    <circle cx="690" cy="175" r="70" className="fill-light-warning-container dark:fill-dark-warning-container anim-drift-reverse" />
+                    <circle cx="130" cy="180" r="50" className="fill-light-success-container dark:fill-dark-success-container anim-float" />
+                  </svg>
+                  <div className="relative z-10 flex flex-wrap items-center justify-between gap-gutter-md">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">PROJECT WORKSPACES • {projects.length} ACTIVE</span>
+                      <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="display-lg">Projects</h1>
+                      <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">
+                        Create projects, sketch on multiple boards, store work done, keep notes &amp; links, and send tasks straight to Today's schedule.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewProjectForm(prev => !prev)}
+                      className="inline-flex items-center gap-1.5 px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md hover:shadow-md transition-all shrink-0"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">{showNewProjectForm ? 'close' : 'create_new_folder'}</span>
+                      <span data-design-text-token="label-md">{showNewProjectForm ? 'Cancel' : 'New project'}</span>
+                    </button>
+                  </div>
+                </header>
+
+                {/* New Project Form */}
+                {showNewProjectForm && (
+                  <div className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-primary dark:border-dark-primary flex flex-col md:flex-row items-stretch md:items-end gap-gutter-md anim-enter">
+                    <div className="flex-1 flex flex-col gap-1">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Project name</label>
+                      <input
+                        type="text"
+                        value={newProjectName}
+                        onChange={e => setNewProjectName(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleCreateProject();
+                          }
+                        }}
+                        placeholder="e.g. Mobile Companion App"
+                        className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                      />
+                    </div>
+                    <div className="flex-1 flex flex-col gap-1">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Short description</label>
+                      <input
+                        type="text"
+                        value={newProjectSummary}
+                        onChange={e => setNewProjectSummary(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleCreateProject();
+                          }
+                        }}
+                        placeholder="Goal, stack, or milestone..."
+                        className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCreateProject}
+                      className="px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md shrink-0 cursor-pointer"
+                    >
+                      <span data-design-text-token="label-md">Create project</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Project Switcher Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+                  {projects.map(proj => {
+                    const isSelected = proj.id === activeProject.id;
+                    const isPinned = proj.id === pinnedProjectId;
+                    const doneCnt = proj.tasks.filter(t => t.done).length;
+                    const pct = proj.tasks.length ? Math.round((doneCnt / proj.tasks.length) * 100) : 0;
+                    return (
+                      <div
+                        key={proj.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setActiveProjectId(proj.id)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setActiveProjectId(proj.id);
+                          }
+                        }}
+                        className={`text-left p-gutter-lg rounded-lg border flex flex-col gap-gutter-sm transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-primary dark:border-dark-primary shadow-md'
+                            : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-dark-primary'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-gutter-sm w-full">
+                          <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-lg">{proj.name}</h2>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              aria-label={isPinned ? `${proj.name} is pinned to dashboard` : `Pin ${proj.name} to dashboard`}
+                              onClick={e => {
+                                e.stopPropagation();
+                                if (isPinned) {
+                                  showToast('One project is always pinned to Dashboard');
+                                } else {
+                                  setPinnedProjectId(proj.id);
+                                  showToast(`Pinned "${proj.name}" to Dashboard`);
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1 font-label text-label-sm px-gutter-sm py-0.5 rounded-full transition-colors cursor-pointer ${
+                                isPinned
+                                  ? 'bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary'
+                                  : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary'
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-[13px]" style={isPinned ? { fontVariationSettings: "'FILL' 1" } : undefined}>push_pin</span>
+                              <span data-design-text-token="label-sm">{isPinned ? 'Pinned' : 'Pin'}</span>
+                            </button>
+                            <span className={`font-label text-label-sm px-gutter-sm py-0.5 rounded-full shrink-0 ${
+                              isSelected
+                                ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                                : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                            }`} data-design-text-token="label-sm">
+                              {isSelected ? 'Working' : `${proj.boards.length} boards`}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">{proj.summary}</p>
+                        <div className="flex items-center justify-between w-full pt-gutter-xs">
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
+                            {doneCnt}/{proj.tasks.length} tasks • {proj.workLog.length} logs
+                          </span>
+                          <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">{pct}%</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                          <div className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill" style={{ width: `${pct}%` }}></div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Active Project Workspace: Multi-Board Whiteboard + Drawing */}
+                {!activeProject ? (
+                  <section className="p-gutter-xl rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-dashed border-light-outline-variant dark:border-dark-outline-variant flex flex-col items-center justify-center gap-gutter-sm text-center">
+                    <span className="material-symbols-outlined text-[40px] text-light-on-surface-variant dark:text-dark-on-surface-variant">folder_open</span>
+                    <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">No projects yet</h2>
+                    <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">
+                      Create your first project to start tracking tasks, notes, links, and whiteboard sketches.
+                    </p>
+                  </section>
+                ) : (
+                <>
+                <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">{activeProject.name.toUpperCase()} • WHITEBOARD STUDIO</span>
+                      <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">
+                        Boards &amp; Freehand Sketch
+                      </h2>
+                    </div>
+                    <div className="flex items-center gap-gutter-xs">
+                      <input
+                        type="text"
+                        value={newBoardName}
+                        onChange={e => setNewBoardName(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddBoard();
+                          }
+                        }}
+                        placeholder="New board name..."
+                        className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-1 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface w-40"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddBoard}
+                        className="px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm cursor-pointer"
+                      >
+                        <span data-design-text-token="label-sm">+ Board</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Board Tabs */}
+                  <div className="flex flex-wrap items-center gap-gutter-xs">
+                    {activeProject.boards.map(board => (
+                      <button
+                        key={board.id}
+                        type="button"
+                        onClick={() => updateActiveProject(p => ({ ...p, activeBoardId: board.id }))}
+                        className={`inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-full font-label text-label-md transition-all ${
+                          board.id === activeBoard.id
+                            ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                            : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[16px]">dashboard</span>
+                        <span data-design-text-token="label-md">{board.name}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Freehand Drawing Canvas */}
+                  <ProjectWhiteboardCanvas
+                    boardId={`${activeProject.id}-${activeBoard.id}`}
+                    sketchDataUrl={activeBoard.sketchDataUrl}
+                    darkMode={darkMode}
+                    onSaveSketch={dataUrl => {
+                      updateActiveProject(p => ({
+                        ...p,
+                        boards: p.boards.map(b => (b.id === activeBoard.id ? { ...b, sketchDataUrl: dataUrl } : b)),
+                      }));
+                    }}
+                  />
+
+                  {/* Board Sticky Notes */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-sm">
+                    {activeBoard.notes.map(note => (
+                      <div key={note.id} className={`p-gutter-md rounded-md flex items-start justify-between gap-gutter-sm ${getToneClasses(note.tone)}`}>
+                        <p className="font-body text-body-md" data-design-text-token="body-md">{note.text}</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateActiveProject(p => ({
+                              ...p,
+                              boards: p.boards.map(b =>
+                                b.id === activeBoard.id ? { ...b, notes: b.notes.filter(n => n.id !== note.id) } : b
+                              ),
+                            }));
+                          }}
+                          className="opacity-75 hover:opacity-100 shrink-0"
+                          title="Remove sticky note"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">close</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-gutter-sm pt-gutter-xs">
+                    <input
+                      type="text"
+                      value={newNoteText}
+                      onChange={e => setNewNoteText(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const trimmed = newNoteText.trim();
+                          if (!trimmed) return;
+                          updateActiveProject(p => ({
+                            ...p,
+                            boards: p.boards.map(b =>
+                              b.id === activeBoard.id
+                                ? { ...b, notes: [...b.notes, { id: `bn-${Date.now()}`, text: trimmed, tone: newBoardNoteTone }] }
+                                : b
+                            ),
+                          }));
+                          setNewNoteText('');
+                          showToast(`Pinned note to ${activeBoard.name}`);
+                        }
+                      }}
+                      placeholder={`Pin a sticky note to "${activeBoard.name}"...`}
+                      className="flex-1 min-w-[200px] rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                    />
+                    <select
+                      aria-label="Sticky note color"
+                      value={newBoardNoteTone}
+                      onChange={e => setNewBoardNoteTone(e.target.value)}
+                      className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
+                    >
+                      <option value="primary">Plum</option>
+                      <option value="secondary">Coral</option>
+                      <option value="success">Emerald</option>
+                      <option value="tertiary">Amber</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = newNoteText.trim();
+                        if (!trimmed) return;
+                        updateActiveProject(p => ({
+                          ...p,
+                          boards: p.boards.map(b =>
+                            b.id === activeBoard.id
+                              ? { ...b, notes: [...b.notes, { id: `bn-${Date.now()}`, text: trimmed, tone: newBoardNoteTone }] }
+                              : b
+                          ),
+                        }));
+                        setNewNoteText('');
+                        showToast(`Pinned note to ${activeBoard.name}`);
+                      }}
+                      className="px-gutter-md py-gutter-xs rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md cursor-pointer"
+                    >
+                      <span data-design-text-token="label-md">Pin note</span>
+                    </button>
+                  </div>
+                </section>
+
+                {/* Project Tasks (with Move to Today's Schedule Block) + Work Log */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+                  <section className="lg:col-span-7 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                    <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                      <div>
+                        <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">Project Tasks &amp; Schedule</h2>
+                        <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Complete tasks or send any task directly to Today's Morning, Afternoon, or Evening block.</p>
+                      </div>
+                      <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">
+                        {projPct}% done
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-gutter-xs">
+                      <input
+                        type="text"
+                        value={newProjectTaskTitle}
+                        onChange={e => setNewProjectTaskTitle(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const title = newProjectTaskTitle.trim();
+                            if (!title) return;
+                            updateActiveProject(p => ({
+                              ...p,
+                              tasks: [
+                                { id: `pt-${Date.now()}`, title, done: false, duration: newProjectTaskDuration, scheduledLane: null },
+                                ...p.tasks,
+                              ],
+                            }));
+                            setNewProjectTaskTitle('');
+                            showToast(`Added task to ${activeProject.name}`);
+                          }
+                        }}
+                        placeholder={`Add task to ${activeProject.name}...`}
+                        className="flex-1 min-w-[180px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                      />
+                      <select
+                        aria-label="Task duration"
+                        value={newProjectTaskDuration}
+                        onChange={e => setNewProjectTaskDuration(e.target.value)}
+                        className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
+                      >
+                        <option value="30m">30m</option>
+                        <option value="45m">45m</option>
+                        <option value="1h">1h</option>
+                        <option value="2h">2h</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const title = newProjectTaskTitle.trim();
+                          if (!title) return;
+                          updateActiveProject(p => ({
+                            ...p,
+                            tasks: [
+                              { id: `pt-${Date.now()}`, title, done: false, duration: newProjectTaskDuration, scheduledLane: null },
+                              ...p.tasks,
+                            ],
+                          }));
+                          setNewProjectTaskTitle('');
+                          showToast(`Added task to ${activeProject.name}`);
+                        }}
+                        className="px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md cursor-pointer"
+                      >
+                        <span data-design-text-token="label-md">Add</span>
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col gap-gutter-sm">
+                      {activeProject.tasks.length === 0 ? (
+                        <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container text-center" data-design-text-token="body-sm">
+                          No tasks yet for {activeProject.name}. Add one above.
+                        </p>
+                      ) : (
+                        activeProject.tasks.map(task => (
+                          <div key={task.id} className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
+                            <label className="flex items-center gap-gutter-sm min-w-0 cursor-pointer flex-1">
+                              <input
+                                type="checkbox"
+                                checked={task.done}
+                                onChange={() => {
+                                  updateActiveProject(p => ({
+                                    ...p,
+                                    tasks: p.tasks.map(t => (t.id === task.id ? { ...t, done: !t.done } : t)),
+                                  }));
+                                }}
+                                className="w-5 h-5 rounded-sm border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shrink-0"
+                              />
+                              <div className="flex flex-col min-w-0">
+                                <span className={`font-body text-body-md ${task.done ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant' : 'text-light-on-surface dark:text-dark-on-surface'}`} data-design-text-token="body-md">
+                                  {task.title}
+                                </span>
+                                <div className="flex items-center gap-gutter-xs">
+                                  <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{task.duration}</span>
+                                  {task.scheduledLane && (
+                                    <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container" data-design-text-token="label-sm">
+                                      Today • {task.scheduledLane}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </label>
+
+                            <div className="flex items-center gap-gutter-xs shrink-0 self-end sm:self-center">
+                              <select
+                                aria-label="Target schedule block"
+                                value={projectTaskTargetLane}
+                                onChange={e => setProjectTaskTargetLane(e.target.value)}
+                                className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low px-gutter-sm py-1 font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
+                              >
+                                <option value="Morning">Morning</option>
+                                <option value="Afternoon">Afternoon</option>
+                                <option value="Evening">Evening</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => handleSendTaskToSchedule(task, projectTaskTargetLane)}
+                                className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm"
+                                title="Move task to Today's schedule block"
+                              >
+                                <span className="material-symbols-outlined text-[14px]">schedule_send</span>
+                                <span data-design-text-token="label-sm">To Today</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </section>
+
+                  {/* Work Done / Progress Log */}
+                  <section className="lg:col-span-5 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                    <div className="flex items-center justify-between gap-gutter-sm">
+                      <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Work Done Log</h2>
+                      <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">{activeProject.workLog.length} entries</span>
+                    </div>
+
+                    <div className="flex flex-col gap-gutter-xs">
+                      <textarea
+                        rows="2"
+                        value={newWorkLogText}
+                        onChange={e => setNewWorkLogText(e.target.value)}
+                        placeholder="Record what you built, fixed, or shipped..."
+                        className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container p-gutter-sm font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                      />
+                      <div className="flex items-center justify-between gap-gutter-xs">
+                        <select
+                          aria-label="Work session duration"
+                          value={newWorkLogDuration}
+                          onChange={e => setNewWorkLogDuration(e.target.value)}
+                          className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1 font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
+                        >
+                          <option value="30m">30m</option>
+                          <option value="1h">1h</option>
+                          <option value="1h 30m">1h 30m</option>
+                          <option value="2h">2h</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const text = newWorkLogText.trim();
+                            if (!text) return;
+                            updateActiveProject(p => ({
+                              ...p,
+                              workLog: [
+                                { id: `wl-${Date.now()}`, date: 'Today • Just now', duration: newWorkLogDuration, text },
+                                ...p.workLog,
+                              ],
+                            }));
+                            setNewWorkLogText('');
+                            showToast(`Logged work on ${activeProject.name}`);
+                          }}
+                          className="px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm cursor-pointer"
+                        >
+                          <span data-design-text-token="label-sm">Save work log</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-gutter-xs">
+                      {activeProject.workLog.map(entry => (
+                        <div key={entry.id} className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-l-4 border-light-primary dark:border-dark-primary flex flex-col gap-0.5">
+                          <div className="flex items-center justify-between gap-gutter-xs">
+                            <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">{entry.date}</span>
+                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{entry.duration}</span>
+                          </div>
+                          <p className="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-sm">{entry.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                </div>
+
+                {/* Project Notes & Reference Links */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+                  <section className="lg:col-span-6 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                    <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Project Notes</h2>
+                    <div className="flex items-center gap-gutter-xs">
+                      <input
+                        type="text"
+                        value={newProjectNoteText}
+                        onChange={e => setNewProjectNoteText(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const text = newProjectNoteText.trim();
+                            if (!text) return;
+                            updateActiveProject(p => ({
+                              ...p,
+                              notes: [{ id: `pn-${Date.now()}`, text }, ...p.notes],
+                            }));
+                            setNewProjectNoteText('');
+                            showToast('Saved project note');
+                          }
+                        }}
+                        placeholder="Record a decision, spec, or reminder..."
+                        className="flex-1 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const text = newProjectNoteText.trim();
+                          if (!text) return;
+                          updateActiveProject(p => ({
+                            ...p,
+                            notes: [{ id: `pn-${Date.now()}`, text }, ...p.notes],
+                          }));
+                          setNewProjectNoteText('');
+                          showToast('Saved project note');
+                        }}
+                        className="px-gutter-md py-gutter-xs rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md cursor-pointer"
+                      >
+                        <span data-design-text-token="label-md">Save</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-col gap-gutter-xs">
+                      {activeProject.notes.map(note => (
+                        <div key={note.id} className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex items-start justify-between gap-gutter-sm">
+                          <p className="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-sm">{note.text}</p>
+                          <button
+                            type="button"
+                            onClick={() => updateActiveProject(p => ({ ...p, notes: p.notes.filter(n => n.id !== note.id) }))}
+                            className="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-secondary dark:hover:text-dark-secondary shrink-0"
+                            title="Delete note"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">delete</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="lg:col-span-6 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                    <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Useful Links &amp; Resources</h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-gutter-xs">
+                      <input
+                        type="text"
+                        value={newProjectLinkLabel}
+                        onChange={e => setNewProjectLinkLabel(e.target.value)}
+                        placeholder="Link title (e.g. Figma spec)"
+                        className="sm:col-span-5 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                      />
+                      <input
+                        type="text"
+                        value={newProjectLinkUrl}
+                        onChange={e => setNewProjectLinkUrl(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const label = newProjectLinkLabel.trim();
+                            const url = newProjectLinkUrl.trim();
+                            if (!label || !url) return;
+                            const normalizedUrl = url.startsWith('http') ? url : `https://${url}`;
+                            updateActiveProject(p => ({
+                              ...p,
+                              links: [{ id: `pl-${Date.now()}`, label, url: normalizedUrl }, ...p.links],
+                            }));
+                            setNewProjectLinkLabel('');
+                            setNewProjectLinkUrl('');
+                            showToast('Added project link');
+                          }
+                        }}
+                        placeholder="https://..."
+                        className="sm:col-span-5 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const label = newProjectLinkLabel.trim();
+                          const url = newProjectLinkUrl.trim();
+                          if (!label || !url) return;
+                          const normalizedUrl = url.startsWith('http') ? url : `https://${url}`;
+                          updateActiveProject(p => ({
+                            ...p,
+                            links: [{ id: `pl-${Date.now()}`, label, url: normalizedUrl }, ...p.links],
+                          }));
+                          setNewProjectLinkLabel('');
+                          setNewProjectLinkUrl('');
+                          showToast('Added project link');
+                        }}
+                        className="sm:col-span-2 px-gutter-sm py-gutter-xs rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md cursor-pointer"
+                      >
+                        <span data-design-text-token="label-md">Add</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-col gap-gutter-xs">
+                      {activeProject.links.map(link => (
+                        <div key={link.id} className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-between gap-gutter-sm">
+                          <a
+                            href={link.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-gutter-xs min-w-0 text-light-primary dark:text-dark-primary hover:underline"
+                          >
+                            <span className="material-symbols-outlined text-[16px] shrink-0">link</span>
+                            <span className="font-body text-body-sm truncate" data-design-text-token="body-sm">{link.label}</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => updateActiveProject(p => ({ ...p, links: p.links.filter(l => l.id !== link.id) }))}
+                            className="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-secondary dark:hover:text-dark-secondary shrink-0"
+                            title="Remove link"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">delete</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                </div>
+                </>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* HABITS & FITNESS VIEW */}
+          {activeNav === 'habits' && (() => {
+            const habitPct = Math.round((completedHabits / Math.max(habits.length, 1)) * 100);
+            const habitRingRadius = 40;
+            const habitRingCirc = 2 * Math.PI * habitRingRadius;
+            const habitRingOffset = habitRingCirc - (habitPct / 100) * habitRingCirc;
+            const stepGoal = 10000;
+            const stepPct = Math.min(100, Math.round((dailySteps / stepGoal) * 100));
+
+            const weekChain = [
+              { day: 'Mon', done: false },
+              { day: 'Tue', done: false },
+              { day: 'Wed', done: false },
+              { day: 'Thu', done: false },
+              { day: 'Fri', done: false },
+              { day: 'Sat', done: streakCheckedInToday, today: true },
+              { day: 'Sun', done: false },
+            ];
+
+            const todayHeatmapLevel = streakCheckedInToday || habitPct === 100 ? (habits.length ? 3 : 0) : habitPct >= 50 ? 2 : habitPct > 0 ? 1 : 0;
+            const heatmapLevels = [
+              0, 0, 0, 0, 0, 0, 0,
+              0, 0, 0, 0, 0, 0, 0,
+              0, 0, 0, 0, 0, 0, 0,
+              0, 0, 0, 0, 0, 0, todayHeatmapLevel,
+            ];
+            const consistencyRate = Math.round((heatmapLevels.filter(lvl => lvl > 0).length / heatmapLevels.length) * 100);
+
+            const badges = [
+              { id: 'b-7day', title: '7-Day Igniter', desc: 'Completed a full week without missing', icon: 'local_fire_department', progress: `${Math.min(7, streakDays)}/7 days`, pct: Math.min(100, Math.round((streakDays / 7) * 100)), tone: 'primary' },
+              { id: 'b-5km', title: '5km Trailblazer', desc: 'Logged 3+ morning runs this week', icon: 'directions_run', progress: '0/3 runs', pct: 0, tone: 'success' },
+              { id: 'b-hydro', title: 'Hydration Pro', desc: 'Hit 8 glasses for 5 straight days', icon: 'water_drop', progress: `${waterGlasses}/8 today`, pct: waterPercent, tone: 'tertiary' },
+              { id: 'b-early', title: 'Dawn Ritualist', desc: 'Finished morning block before 09:00', icon: 'wb_sunny', progress: streakCheckedInToday ? 'Unlocked' : 'Locked', pct: streakCheckedInToday ? 100 : 0, tone: 'secondary' },
+              { id: 'b-14day', title: '14-Day Iron Will', desc: `${Math.max(0, 14 - streakDays)} more days to unlock Gold tier`, icon: 'military_tech', progress: `${streakDays}/14 days`, pct: Math.min(100, Math.round((streakDays / 14) * 100)), tone: 'primary' },
+              { id: 'b-10k', title: '10K Step Surge', desc: 'Reach 10,000 active steps today', icon: 'footprint', progress: `${dailySteps.toLocaleString()}/10k`, pct: stepPct, tone: 'success' },
+            ];
+
+            function handleCheckInStreak() {
+              if (streakCheckedInToday) {
+                showToast(`Streak already locked in at ${streakDays} days!`);
+                return;
+              }
+              setStreakCheckedInToday(true);
+              setStreakDays(prev => prev + 1);
+              showToast(`🔥 Streak maintained! ${streakDays + 1}-day streak active!`);
+            }
+
+            function handleAddHabit() {
+              const name = newHabitName.trim();
+              if (!name) return;
+              setHabits(prev => [
+                ...prev,
+                { id: `h-${Date.now()}`, name, meta: newHabitMeta.trim() || '15 min', done: false },
+              ]);
+              setNewHabitName('');
+              showToast(`Added daily ritual "${name}"`);
+            }
+
+            return (
+              <div className="flex flex-col gap-gutter-lg anim-enter">
+                {/* Motivational Animated Streak Hero */}
+                <header className="relative overflow-hidden rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-lg shadow-sm">
+                  <svg aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full opacity-45 dark:opacity-25" viewBox="0 0 900 230" preserveAspectRatio="none">
+                    <circle cx="790" cy="45" r="115" className="fill-light-success-container dark:fill-dark-success-container anim-drift" />
+                    <circle cx="660" cy="195" r="78" className="fill-light-warning-container dark:fill-dark-warning-container anim-drift-reverse" />
+                    <circle cx="150" cy="200" r="60" className="fill-light-surface-variant dark:fill-dark-surface-variant anim-float" />
+                    <g className="anim-spin-slow" transform="translate(825, 165)">
+                      <circle cx="0" cy="0" r="24" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="6 6" className="text-light-primary dark:text-dark-primary" />
+                    </g>
+                  </svg>
+
+                  <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-lg">
+                    <div className="flex flex-col gap-gutter-xs max-w-xl">
+                      <div className="flex flex-wrap items-center gap-gutter-sm">
+                        <span className="inline-flex items-center gap-1.5 px-gutter-sm py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-label text-label-sm" data-design-text-token="label-sm">
+                          <span className="w-2 h-2 rounded-full bg-light-on-success-container dark:bg-dark-on-success-container anim-pulse-dot"></span>
+                          {streakDays}-DAY ACTIVE STREAK
+                        </span>
+                        <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">
+                          {14 - Math.min(14, streakDays) === 0 ? '14-Day Gold Unlocked!' : `${14 - streakDays} days to 14-Day Gold`}
+                        </span>
+                      </div>
+                      <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="display-lg">Habits &amp; Fitness</h1>
+                      <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">
+                        Small daily wins compound into unstoppable momentum. Keep your streak alive and claim today's milestone badges.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-gutter-md">
+                      {/* Animated Completion Ring */}
+                      <div className="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                        <div className="relative w-20 h-20 flex items-center justify-center shrink-0">
+                          <svg className="w-20 h-20 -rotate-90" viewBox="0 0 96 96">
+                            <circle cx="48" cy="48" r={habitRingRadius} fill="none" strokeWidth="8" className="stroke-light-surface-container-high dark:stroke-dark-surface-container-highest" />
+                            <circle
+                              cx="48"
+                              cy="48"
+                              r={habitRingRadius}
+                              fill="none"
+                              strokeWidth="8"
+                              strokeLinecap="round"
+                              strokeDasharray={habitRingCirc}
+                              strokeDashoffset={habitRingOffset}
+                              className="stroke-light-primary dark:stroke-dark-primary transition-all duration-progress-fill"
+                            />
+                          </svg>
+                          <span className="absolute font-headline text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums" data-design-text-token="title-md">{habitPct}%</span>
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Today's rituals</span>
+                          <span className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface tabular-nums" data-design-text-token="title-lg">{completedHabits}/{habits.length} done</span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleCheckInStreak}
+                        className={`inline-flex items-center gap-1.5 px-gutter-lg py-gutter-sm rounded-full font-label text-label-md transition-all ${
+                          streakCheckedInToday
+                            ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
+                            : 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary hover:shadow-md'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[18px]">{streakCheckedInToday ? 'verified' : 'local_fire_department'}</span>
+                        <span data-design-text-token="label-md">{streakCheckedInToday ? 'Streak Secured' : 'Check in Today'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </header>
+
+                {/* 4-Column Bento Fitness & Streak Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md">
+                  <article className="p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-xs hover:border-light-primary dark:hover:border-dark-primary transition-all">
+                    <div className="flex items-center justify-between">
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">ACTIVE STREAK</span>
+                      <span className="material-symbols-outlined text-[20px] text-light-secondary dark:text-dark-secondary anim-float">local_fire_department</span>
+                    </div>
+                    <div className="flex items-baseline gap-gutter-xs">
+                      <span className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums" data-design-text-token="headline-lg">{streakDays} days</span>
+                      <span className="font-label text-label-sm text-light-success dark:text-dark-success" data-design-text-token="label-sm">Best: {streakDays}d</span>
+                    </div>
+                    <div className="flex items-center gap-1 pt-1">
+                      {weekChain.map(d => (
+                        <div key={d.day} className="flex-1 flex flex-col items-center gap-1">
+                          <span className={`w-full h-2 rounded-full transition-all ${d.done ? 'bg-light-primary dark:bg-dark-primary' : 'bg-light-surface-container-high dark:bg-dark-surface-container-highest'} ${d.today ? 'ring-2 ring-light-secondary dark:ring-dark-secondary' : ''}`}></span>
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{d.day[0]}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+
+                  <article className="p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-xs hover:border-light-primary dark:hover:border-dark-primary transition-all">
+                    <div className="flex items-center justify-between">
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">ACTIVE STEPS</span>
+                      <span className="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary">directions_walk</span>
+                    </div>
+                    <div className="flex items-baseline justify-between">
+                      <span className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums" data-design-text-token="headline-lg">{dailySteps.toLocaleString()}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDailySteps(prev => prev + 1000);
+                          showToast('+1,000 steps logged!');
+                        }}
+                        className="px-gutter-sm py-0.5 rounded-full bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container font-label text-label-sm"
+                      >
+                        <span data-design-text-token="label-sm">+1k</span>
+                      </button>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                      <div className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill" style={{ width: `${stepPct}%` }}></div>
+                    </div>
+                    <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">{stepPct}% of 10,000 goal</span>
+                  </article>
+
+                  <article className="p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-xs hover:border-light-primary dark:hover:border-dark-primary transition-all">
+                    <div className="flex items-center justify-between">
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">HYDRATION</span>
+                      <span className="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary anim-float">water_drop</span>
+                    </div>
+                    <div className="flex items-baseline justify-between">
+                      <span className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums" data-design-text-token="headline-lg">{waterGlasses}/{waterGoal}</span>
+                      <button
+                        type="button"
+                        onClick={handleAddWater}
+                        className="px-gutter-sm py-0.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm"
+                      >
+                        <span data-design-text-token="label-sm">+1 glass</span>
+                      </button>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                      <div className="h-full rounded-full bg-light-secondary dark:bg-dark-secondary transition-all duration-progress-fill" style={{ width: `${waterPercent}%` }}></div>
+                    </div>
+                    <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">{waterPercent}% daily hydration</span>
+                  </article>
+
+                  <article className="p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-xs hover:border-light-primary dark:hover:border-dark-primary transition-all">
+                    <div className="flex items-center justify-between">
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">WEEKLY DISTANCE</span>
+                      <span className="material-symbols-outlined text-[20px] text-light-success dark:text-dark-success">directions_run</span>
+                    </div>
+                    <span className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums" data-design-text-token="headline-lg">0 km</span>
+                    <div className="flex items-end gap-1 h-8 pt-1">
+                      {[0, 0, 0, 0, 0, 0, 0].map((h, idx) => (
+                        <div key={idx} className="flex-1 rounded-t-sm bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden h-full flex items-end">
+                          <div className="w-full rounded-t-sm bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill" style={{ height: `${h}%` }}></div>
+                        </div>
+                      ))}
+                    </div>
+                    <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">No runs logged yet</span>
+                  </article>
+                </div>
+
+                {/* Main Grid: Daily Rituals + 28-Day Consistency Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+                  <section className="lg:col-span-7 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                    <div className="flex items-center justify-between gap-gutter-sm">
+                      <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">Daily Rituals</h2>
+                      <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">
+                        {completedHabits}/{habits.length} completed
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-gutter-xs">
+                      <input
+                        type="text"
+                        value={newHabitName}
+                        onChange={e => setNewHabitName(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddHabit();
+                          }
+                        }}
+                        placeholder="Add a new daily habit (e.g. 10m meditation)..."
+                        className="flex-1 min-w-[180px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                      />
+                      <input
+                        type="text"
+                        value={newHabitMeta}
+                        onChange={e => setNewHabitMeta(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddHabit();
+                          }
+                        }}
+                        placeholder="Target"
+                        className="w-24 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddHabit}
+                        className="px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md cursor-pointer"
+                      >
+                        <span data-design-text-token="label-md">Add habit</span>
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col gap-gutter-sm">
+                      {habits.map((habit, i) => (
+                        <label key={habit.id} className="flex items-center justify-between gap-gutter-sm p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary cursor-pointer transition-all">
+                          <div className="flex items-center gap-gutter-sm min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={habit.done}
+                              onChange={() => toggleHabit(habit.id)}
+                              className="w-5 h-5 rounded-sm border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shrink-0"
+                            />
+                            <div className="flex flex-col min-w-0">
+                              <span className={`font-body text-body-md ${habit.done ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant' : 'text-light-on-surface dark:text-dark-on-surface'}`} data-design-text-token="body-md">{habit.name}</span>
+                              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{habit.meta}</span>
+                            </div>
+                          </div>
+                          <span className={`font-label text-label-sm px-gutter-sm py-0.5 rounded-full shrink-0 tabular-nums ${
+                            habit.done
+                              ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
+                              : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                          }`} data-design-text-token="label-sm">
+                            {streakDays - (i % 3)}d streak
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </section>
+
+                  {/* 28-Day Consistency Heatmap Grid */}
+                  <section className="lg:col-span-5 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                    <div className="flex items-center justify-between gap-gutter-sm">
+                      <div>
+                        <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">28-Day Consistency Grid</h2>
+                        <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">4-week habit momentum across all rituals</p>
+                      </div>
+                      <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">{consistencyRate}% rate</span>
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-2">
+                      {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, idx) => (
+                        <span key={idx} className="text-center font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{d}</span>
+                      ))}
+                      {heatmapLevels.map((lvl, idx) => {
+                        const cellClass =
+                          lvl === 3
+                            ? 'bg-light-primary dark:bg-dark-primary'
+                            : lvl === 2
+                            ? 'bg-light-primary-container dark:bg-dark-primary-container'
+                            : lvl === 1
+                            ? 'bg-light-surface-variant dark:bg-dark-surface-variant'
+                            : 'bg-light-surface-container-high dark:bg-dark-surface-container-highest';
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => showToast(`Day ${idx + 1}: ${lvl === 3 ? 'All rituals completed!' : lvl === 2 ? 'Most rituals completed' : lvl === 1 ? 'Light activity day' : 'No activity yet'}`)}
+                            className={`h-8 rounded-md ${cellClass} hover:scale-105 transition-transform ${idx === heatmapLevels.length - 1 ? 'ring-2 ring-light-secondary dark:ring-dark-secondary' : ''}`}
+                            title={`Day ${idx + 1}`}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center justify-between pt-gutter-xs border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Less</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-3.5 h-3.5 rounded-sm bg-light-surface-variant dark:bg-dark-surface-variant"></span>
+                        <span className="w-3.5 h-3.5 rounded-sm bg-light-primary-container dark:bg-dark-primary-container"></span>
+                        <span className="w-3.5 h-3.5 rounded-sm bg-light-primary dark:bg-dark-primary"></span>
+                      </div>
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Peak</span>
+                    </div>
+                  </section>
+                </div>
+
+                {/* Vibrant Reward & Milestone Badges Grid */}
+                <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                    <div>
+                      <span className="font-label text-label-sm text-light-secondary dark:text-dark-secondary" data-design-text-token="label-sm">TROPHY CASE &amp; MILESTONES</span>
+                      <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">Vibrant Achievement Badges</h2>
+                    </div>
+                    <span className="font-label text-label-sm px-gutter-md py-1 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container tabular-nums" data-design-text-token="label-sm">
+                      {badges.filter(b => b.pct === 100 || claimedBadges.includes(b.id)).length} / {badges.length} unlocked
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-md">
+                    {badges.map(b => {
+                      const isUnlocked = b.pct === 100 || claimedBadges.includes(b.id);
+                      const cardSurface =
+                        b.tone === 'success'
+                          ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
+                          : b.tone === 'secondary'
+                          ? 'bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary'
+                          : b.tone === 'tertiary'
+                          ? 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container'
+                          : 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary';
+
+                      return (
+                        <article
+                          key={b.id}
+                          onClick={() => showToast(isUnlocked ? `🏆 ${b.title} — ${b.desc}` : `Keep going! ${b.title}: ${b.progress}`)}
+                          className={`p-gutter-md rounded-lg border cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-md flex flex-col gap-gutter-sm ${
+                            isUnlocked
+                              ? `${cardSurface} border-transparent`
+                              : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-gutter-sm">
+                            <div className="flex items-center gap-gutter-sm">
+                              <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${isUnlocked ? 'bg-light-surface-container-lowest/20 dark:bg-dark-surface-container-lowest/20 anim-float' : 'bg-light-surface-container-high dark:bg-dark-surface-container-high'}`}>
+                                <span className="material-symbols-outlined text-[22px]">{b.icon}</span>
+                              </div>
+                              <div className="flex flex-col">
+                                <h3 className="font-headline text-title-md" data-design-text-token="title-md">{b.title}</h3>
+                                <span className="font-label text-label-sm opacity-90" data-design-text-token="label-sm">{b.progress}</span>
+                              </div>
+                            </div>
+                            <span className="material-symbols-outlined text-[18px] shrink-0">{isUnlocked ? 'verified' : 'lock_open'}</span>
+                          </div>
+                          <p className="font-body text-body-sm opacity-90" data-design-text-token="body-sm">{b.desc}</p>
+                          <div className="w-full h-1.5 rounded-full bg-light-surface-container-lowest/30 dark:bg-dark-surface-container-lowest/30 overflow-hidden">
+                            <div className="h-full rounded-full bg-current transition-all duration-progress-fill" style={{ width: `${b.pct}%` }}></div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            );
+          })()}
+
+          {/* READING VIEW */}
+          {activeNav === 'reading' && (() => {
+            const selectedBook = books.find(b => b.id === selectedBookId) || books[0] || null;
+            const finishedCount = books.filter(b => b.status === 'finished' || b.currentPage >= b.totalPages).length;
+            const yearlyGoal = Math.max(5, books.length);
+            const goalRingR = 22;
+            const goalRingC = 2 * Math.PI * goalRingR;
+            const goalRingOffset = goalRingC - (Math.min(1, finishedCount / yearlyGoal) * goalRingC);
+            const selectedPct = selectedBook ? Math.min(100, Math.round((selectedBook.currentPage / Math.max(selectedBook.totalPages, 1)) * 100)) : 0;
+
+            function getSpineClasses(tone) {
+              if (tone === 'coral') return 'bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary';
+              if (tone === 'emerald') return 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container';
+              if (tone === 'amber') return 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container';
+              if (tone === 'espresso') return 'bg-light-inverse-surface text-light-inverse-on-surface dark:bg-dark-surface-container-highest dark:text-dark-on-surface';
+              return 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary';
+            }
+
+            function logPagesOnBook(bookId, delta) {
+              setBooks(prev =>
+                prev.map(b => {
+                  if (b.id !== bookId) return b;
+                  if (b.currentPage >= b.totalPages) {
+                    showToast(`"${b.title}" is already finished (p. ${b.totalPages} / ${b.totalPages}).`);
+                    return b;
+                  }
+                  const nextPage = Math.min(b.totalPages, b.currentPage + delta);
+                  const isDone = nextPage >= b.totalPages;
+                  if (b.id === 'bk1') setPagesRead(nextPage);
+                  showToast(isDone ? `Finished "${b.title}"!` : `Logged +${delta} pages on "${b.title}" → p. ${nextPage}`);
+                  return {
+                    ...b,
+                    currentPage: nextPage,
+                    status: isDone ? 'finished' : 'reading',
+                    note: isDone ? `Finished! All ${b.totalPages} pages complete.` : `You're on page ${nextPage} of ${b.totalPages}. Great pace.`,
+                  };
+                })
+              );
+            }
+
+            function resetBookProgress(bookId) {
+              setBooks(prev =>
+                prev.map(b => {
+                  if (b.id !== bookId) return b;
+                  if (b.id === 'bk1') setPagesRead(0);
+                  showToast(`Reset "${b.title}" to p. 0`);
+                  return {
+                    ...b,
+                    currentPage: 0,
+                    status: 'reading',
+                    note: `Starting fresh (0 of ${b.totalPages} pages).`,
+                  };
+                })
+              );
+            }
+
+            function handleAddBook() {
+              const title = newBookTitle.trim();
+              if (!title) return;
+              const total = Math.max(50, parseInt(newBookPages, 10) || 260);
+              const newId = `bk-${Date.now()}`;
+              const created = {
+                id: newId,
+                title,
+                author: newBookAuthor.trim() || 'Personal Library',
+                currentPage: 0,
+                totalPages: total,
+                status: 'reading',
+                tone: newBookTone,
+                height: 'h-48',
+                note: `Just added to your shelf (0 of ${total} pages).`,
+              };
+              setBooks(prev => [...prev, created]);
+              setSelectedBookId(newId);
+              setNewBookTitle('');
+              setNewBookAuthor('');
+              setShowAddBookForm(false);
+              showToast(`Added "${title}" to your shelf`);
+            }
+
+            return (
+              <div className="flex flex-col gap-gutter-lg anim-enter">
+                {/* Header */}
+                <header className="flex flex-wrap items-center justify-between gap-gutter-md">
+                  <div className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm text-light-secondary dark:text-dark-secondary" data-design-text-token="label-sm">CURATED SHELF • {books.length} BOOKS</span>
+                    <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="display-lg">Reading</h1>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddBookForm(prev => !prev)}
+                    className="inline-flex items-center gap-1.5 px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md hover:shadow-md transition-all"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">{showAddBookForm ? 'close' : 'menu_book'}</span>
+                    <span data-design-text-token="label-md">{showAddBookForm ? 'Cancel' : 'Add book'}</span>
+                  </button>
+                </header>
+
+                {/* Add Book Form */}
+                {showAddBookForm && (
+                  <div className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-primary dark:border-dark-primary grid grid-cols-1 sm:grid-cols-12 gap-gutter-sm items-end anim-enter">
+                    <div className="sm:col-span-4 flex flex-col gap-1">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Book title</label>
+                      <input
+                        type="text"
+                        value={newBookTitle}
+                        onChange={e => setNewBookTitle(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddBook();
+                          }
+                        }}
+                        placeholder="e.g. Piranesi"
+                        className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                      />
+                    </div>
+                    <div className="sm:col-span-3 flex flex-col gap-1">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Author</label>
+                      <input
+                        type="text"
+                        value={newBookAuthor}
+                        onChange={e => setNewBookAuthor(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddBook();
+                          }
+                        }}
+                        placeholder="Susanna Clarke"
+                        className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 flex flex-col gap-1">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Pages</label>
+                      <input
+                        type="number"
+                        value={newBookPages}
+                        onChange={e => setNewBookPages(e.target.value)}
+                        className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 flex flex-col gap-1">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Spine</label>
+                      <select
+                        aria-label="Book spine color"
+                        value={newBookTone}
+                        onChange={e => setNewBookTone(e.target.value)}
+                        className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
+                      >
+                        <option value="plum">Plum</option>
+                        <option value="coral">Coral</option>
+                        <option value="amber">Amber</option>
+                        <option value="emerald">Sage</option>
+                        <option value="espresso">Espresso</option>
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddBook}
+                      className="sm:col-span-1 px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md cursor-pointer"
+                    >
+                      <span data-design-text-token="label-md">Add</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Cozy Curated Bookshelf Stage */}
+                <section className="rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container overflow-hidden shadow-sm">
+                  <div className="p-gutter-lg pb-0 flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-lg min-h-[260px]">
+                    {/* Interactive Book Spines + Selected Cover Pop-out */}
+                    <div className="flex flex-wrap items-end gap-gutter-sm pt-gutter-md">
+                      {books.map(book => {
+                        const isSelected = book.id === selectedBook.id;
+                        const spineClasses = getSpineClasses(book.tone);
+                        if (isSelected) {
+                          return (
+                            <button
+                              key={book.id}
+                              type="button"
+                              onClick={() => setSelectedBookId(book.id)}
+                              className={`relative w-36 h-52 rounded-t-md rounded-br-sm p-gutter-md flex flex-col justify-between text-left shadow-lg -translate-y-2 transition-all ${spineClasses}`}
+                            >
+                              <span className="absolute top-0 right-3 w-3 h-7 bg-light-warning-container dark:bg-dark-warning-container rounded-b-sm"></span>
+                              <div className="flex flex-col gap-1 pr-3">
+                                <span className="font-headline text-title-md leading-tight" data-design-text-token="title-md">{book.title}</span>
+                                <span className="font-label text-label-sm opacity-90" data-design-text-token="label-sm">{book.author}</span>
+                              </div>
+                              <div className="flex flex-col gap-1">
+                                <span className="font-label text-label-sm opacity-90 tabular-nums" data-design-text-token="label-sm">
+                                  {book.status === 'finished' ? 'Finished' : `p. ${book.currentPage}/${book.totalPages}`}
+                                </span>
+                                <div className="w-full h-1.5 rounded-full bg-light-surface-container-lowest/30 dark:bg-dark-surface-container-lowest/30 overflow-hidden">
+                                  <div className="h-full rounded-full bg-current" style={{ width: `${Math.min(100, Math.round((book.currentPage / Math.max(book.totalPages, 1)) * 100))}%` }}></div>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        }
+                        return (
+                          <button
+                            key={book.id}
+                            type="button"
+                            onClick={() => setSelectedBookId(book.id)}
+                            title={`${book.title} by ${book.author}`}
+                            className={`relative w-12 ${book.height || 'h-48'} rounded-t-sm px-1 py-gutter-sm flex flex-col items-center justify-between shadow-sm hover:-translate-y-2 transition-all ${spineClasses}`}
+                          >
+                            <span className="w-full h-0.5 bg-current opacity-40"></span>
+                            <span className="font-label text-label-sm tracking-wide [writing-mode:vertical-rl] rotate-180 truncate max-h-36" data-design-text-token="label-sm">
+                              {book.title}
+                            </span>
+                            <span className="w-full h-0.5 bg-current opacity-40"></span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Cozy Shelf Companions: Framed Goal + Plant + Candle + Cat */}
+                    <div className="flex items-end gap-gutter-md self-end pt-gutter-md">
+                      {/* Framed Yearly Goal */}
+                      <div className="w-24 h-28 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-high border-2 border-light-outline-variant dark:border-dark-outline-variant p-gutter-xs flex flex-col items-center justify-center gap-1 shadow-sm">
+                        <div className="relative w-14 h-14 flex items-center justify-center">
+                          <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
+                            <circle cx="28" cy="28" r={goalRingR} fill="none" strokeWidth="5" className="stroke-light-surface-container-high dark:stroke-dark-surface-container" />
+                            <circle
+                              cx="28"
+                              cy="28"
+                              r={goalRingR}
+                              fill="none"
+                              strokeWidth="5"
+                              strokeLinecap="round"
+                              strokeDasharray={goalRingC}
+                              strokeDashoffset={goalRingOffset}
+                              className="stroke-light-secondary dark:stroke-dark-secondary transition-all duration-progress-fill"
+                            />
+                          </svg>
+                          <span className="absolute font-headline text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums" data-design-text-token="title-md">{finishedCount}</span>
+                        </div>
+                        <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant text-center tabular-nums" data-design-text-token="label-sm">of {yearlyGoal} in 2026</span>
+                      </div>
+
+                      {/* Plant + Candle + Cat SVG Vignette */}
+                      <svg aria-hidden="true" width="140" height="92" viewBox="0 0 140 92" className="shrink-0">
+                        {/* Potted Plant */}
+                        <g className="anim-float">
+                          <path d="M22 60 Q10 42 18 30 Q26 42 26 60 Z" className="fill-light-success-container dark:fill-dark-success-container" />
+                          <path d="M26 60 Q24 36 32 24 Q38 38 30 60 Z" className="fill-light-success dark:fill-dark-success" />
+                          <path d="M30 60 Q42 42 46 34 Q40 48 34 60 Z" className="fill-light-success-container dark:fill-dark-success-container" />
+                          <polygon points="18,60 38,60 35,88 21,88" className="fill-light-surface-container-highest dark:fill-dark-surface-container-highest" />
+                        </g>
+                        {/* Candle */}
+                        <g>
+                          <rect x="64" y="64" width="14" height="24" rx="2" className="fill-light-warning-container dark:fill-dark-warning-container" />
+                          <rect x="64" y="72" width="14" height="6" className="fill-light-secondary dark:fill-dark-secondary opacity-70" />
+                          <ellipse cx="71" cy="56" rx="3" ry="5" className="fill-light-secondary dark:fill-dark-secondary anim-pulse-dot" />
+                        </g>
+                        {/* Cozy Cat */}
+                        <g>
+                          <path d="M100 88 L100 62 L96 46 L106 54 L118 54 L128 46 L124 62 L124 88 Z" className="fill-light-on-surface dark:fill-dark-surface-container-highest" />
+                          <circle cx="107" cy="63" r="2.2" className="fill-light-warning-container dark:fill-dark-warning-container" />
+                          <circle cx="117" cy="63" r="2.2" className="fill-light-warning-container dark:fill-dark-warning-container" />
+                          <path d="M124 84 Q136 84 134 68" fill="none" strokeWidth="4" strokeLinecap="round" className="stroke-light-on-surface dark:stroke-dark-surface-container-highest" />
+                        </g>
+                      </svg>
+                    </div>
+                  </div>
+
+                  {/* Wooden Shelf Ledge */}
+                  <div className="h-3.5 w-full bg-light-surface-container-highest dark:bg-dark-surface-container-highest border-t border-light-outline-variant dark:border-dark-outline-variant"></div>
+                </section>
+
+                {/* Selected Book Action & Progress Bar */}
+                {!selectedBook ? (
+                  <section className="p-gutter-xl rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-dashed border-light-outline-variant dark:border-dark-outline-variant flex flex-col items-center justify-center gap-gutter-sm text-center">
+                    <span className="material-symbols-outlined text-[40px] text-light-on-surface-variant dark:text-dark-on-surface-variant">menu_book</span>
+                    <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Your bookshelf is empty</h2>
+                    <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">
+                      Add a book to track reading progress and save highlights.
+                    </p>
+                  </section>
+                ) : (
+                <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+                    <div className="flex flex-wrap items-center gap-gutter-md">
+                      <button
+                        type="button"
+                        onClick={() => logPagesOnBook(selectedBook.id, 15)}
+                        className="px-gutter-lg py-gutter-sm rounded-full bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container font-label text-label-md hover:shadow-md transition-all"
+                      >
+                        <span data-design-text-token="label-md">Read +15 pages</span>
+                      </button>
+                      <div className="flex flex-col">
+                        <span className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">
+                          {selectedBook.title} <span className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">by {selectedBook.author}</span>
+                        </span>
+                        <span className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">
+                          {selectedBook.note}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-gutter-xs">
+                      <div className="inline-flex items-center gap-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant pl-gutter-sm pr-1 py-0.5">
+                        <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">+</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          aria-label="Custom pages read"
+                          value={customPagesInput}
+                          onChange={e => setCustomPagesInput(e.target.value.replace(/[^0-9]/g, ''))}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const qty = Math.max(1, parseInt(customPagesInput, 10) || 1);
+                              logPagesOnBook(selectedBook.id, qty);
+                            }
+                          }}
+                          className="w-12 bg-transparent border-0 p-0 text-center font-label text-label-sm text-light-on-surface dark:text-dark-on-surface tabular-nums focus:outline-none focus:ring-0"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const qty = Math.max(1, parseInt(customPagesInput, 10) || 1);
+                            logPagesOnBook(selectedBook.id, qty);
+                          }}
+                          className="px-gutter-sm py-0.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm cursor-pointer"
+                        >
+                          <span data-design-text-token="label-sm">Log pages</span>
+                        </button>
+                      </div>
+                      {selectedBook.currentPage >= selectedBook.totalPages ? (
+                        <button
+                          type="button"
+                          onClick={() => resetBookProgress(selectedBook.id)}
+                          className="px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-high text-light-on-surface dark:bg-dark-surface-container-high dark:text-dark-on-surface font-label text-label-sm"
+                        >
+                          <span data-design-text-token="label-sm">Reset to p. 0</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => logPagesOnBook(selectedBook.id, selectedBook.totalPages)}
+                          className="px-gutter-md py-gutter-xs rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-label text-label-sm"
+                        >
+                          <span data-design-text-token="label-sm">Mark finished</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-gutter-md">
+                    <div className="flex-1 h-2.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                      <div className="h-full rounded-full bg-light-secondary dark:bg-dark-secondary transition-all duration-progress-fill" style={{ width: `${selectedPct}%` }}></div>
+                    </div>
+                    <span className="font-label text-label-md text-light-secondary dark:text-dark-secondary tabular-nums shrink-0" data-design-text-token="label-md">
+                      {selectedPct}% • p. {selectedBook.currentPage} / {selectedBook.totalPages}
+                    </span>
+                  </div>
+                </section>
+                )}
+
+                {/* Saved Highlights & Capture */}
+                <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                  <div className="flex items-center justify-between gap-gutter-sm">
+                    <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Saved Highlights</h2>
+                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{quotes.length} quotes</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-gutter-xs">
+                    <input
+                      type="text"
+                      value={newQuoteText}
+                      onChange={e => setNewQuoteText(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const text = newQuoteText.trim();
+                          if (!text) return;
+                          const sourceTitle = selectedBook ? selectedBook.title : 'Reading notes';
+                          setQuotes(prev => [{ id: `q-${Date.now()}`, text, book: sourceTitle }, ...prev]);
+                          setNewQuoteText('');
+                          showToast(`Saved highlight from "${sourceTitle}"`);
+                        }
+                      }}
+                      placeholder={selectedBook ? `Save a quote or takeaway from "${selectedBook.title}"...` : 'Save a quote or takeaway...'}
+                      className="flex-1 min-w-[200px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const text = newQuoteText.trim();
+                        if (!text) return;
+                        const sourceTitle = selectedBook ? selectedBook.title : 'Reading notes';
+                        setQuotes(prev => [{ id: `q-${Date.now()}`, text, book: sourceTitle }, ...prev]);
+                        setNewQuoteText('');
+                        showToast(`Saved highlight from "${sourceTitle}"`);
+                      }}
+                      className="px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md cursor-pointer"
+                    >
+                      <span data-design-text-token="label-md">Save quote</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+                    {quotes.map(q => (
+                      <blockquote key={q.id} className="p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-l-4 border-light-secondary dark:border-dark-secondary flex flex-col gap-gutter-xs">
+                        <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-md">"{q.text}"</p>
+                        <footer className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">— {q.book}</footer>
+                      </blockquote>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            );
+          })()}
+
+          {/* JOURNAL VIEW */}
+          {activeNav === 'journal' && (() => {
+            const STICKER_CATALOG = [
+              { emoji: '☀️', label: 'Bright', detail: 'Sunny, upbeat energy' },
+              { emoji: '🌿', label: 'Grounded', detail: 'Calm & present' },
+              { emoji: '☕', label: 'Slow sip', detail: 'Unrushed morning' },
+              { emoji: '🎯', label: 'Locked in', detail: 'Deep focus flow' },
+              { emoji: '✨', label: 'Small win', detail: 'Light & proud' },
+              { emoji: '🔥', label: 'Momentum', detail: 'High output' },
+              { emoji: '📚', label: 'Cozy read', detail: 'Quiet pages' },
+              { emoji: '⚡', label: 'Charged', detail: 'Fresh burst' },
+              { emoji: '⭐', label: 'Highlight', detail: 'Standout moment' },
+              { emoji: '💪', label: 'Strong', detail: 'Moved my body' },
+              { emoji: '❤️', label: 'Warmth', detail: 'Felt connected' },
+              { emoji: '😊', label: 'Content', detail: 'Easy smile' },
+              { emoji: '🌙', label: 'Unwind', detail: 'Restful evening' },
+              { emoji: '🎉', label: 'Celebrate', detail: 'Milestone reached' },
+            ];
+            const getStickerMeta = (emoji) => STICKER_CATALOG.find(s => s.emoji === emoji) || { emoji, label: 'Moment', detail: 'Stamped today' };
+            const WORD_SPARKS = [
+              { sticker: '☕', label: 'Slow morning', phrase: 'Started slow with a warm cup and no rush.' },
+              { sticker: '🎯', label: 'Deep flow', phrase: 'Got into a steady groove on what mattered today.' },
+              { sticker: '🌿', label: 'Fresh air', phrase: 'Stepped outside and felt my head clear up.' },
+              { sticker: '✨', label: 'Small win', phrase: 'A tiny win that made the whole day feel lighter.' },
+              { sticker: '📚', label: 'Good read', phrase: 'A few quiet pages that stuck with me.' },
+              { sticker: '❤️', label: 'Grateful', phrase: 'Grateful for a small moment of kindness today.' },
+            ];
+            const WEEK_STICKERS = [
+              { day: 'Monday', short: '21', sticker: dayMoods[21] || '🌿' },
+              { day: 'Tuesday', short: '22', sticker: dayMoods[22] || '🔥' },
+              { day: 'Wednesday', short: '23', sticker: dayMoods[23] || '😊' },
+              { day: 'Thursday', short: '24', sticker: dayMoods[24] || '✨' },
+              { day: 'Friday', short: '25', sticker: dayMoods[25] || '☕' },
+              { day: 'Saturday', short: '26', sticker: selectedStickers[0] || dayMoods[26] || '🎯', isToday: true },
+              { day: 'Sunday', short: '27', sticker: dayMoods[27] || '' },
+            ];
+            const wordCount = journalInput.trim() ? journalInput.trim().split(/\s+/).length : 0;
+            const toggleSticker = (emoji) => {
+              setSelectedStickers(prev => {
+                if (prev.includes(emoji)) {
+                  return prev.filter(s => s !== emoji);
+                }
+                if (prev.length >= 3) {
+                  return [...prev.slice(1), emoji];
+                }
+                return [...prev, emoji];
+              });
+            };
+            const readImageFile = (file, onDone) => {
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = () => {
+                if (typeof reader.result === 'string') onDone(reader.result);
+              };
+              reader.readAsDataURL(file);
+            };
+            const handleSaveJournal = () => {
+              const trimmedText = journalInput.trim();
+              const trimmedTitle = journalTitleInput.trim();
+              if (!trimmedText && !trimmedTitle && !journalImageInput) return;
+              const stickersToSave = selectedStickers.length ? [...selectedStickers] : ['✨'];
+              setJournalEntries(prev => [
+                {
+                  id: `j-${Date.now()}`,
+                  date: `Today • ${timeString.slice(0, 5)}`,
+                  dayLabel: 'Saturday',
+                  mood: selectedMood,
+                  stickers: stickersToSave,
+                  title: trimmedTitle,
+                  text: trimmedText || trimmedTitle || 'Captured a moment from today.',
+                  image: journalImageInput || '',
+                },
+                ...prev,
+              ]);
+              if (stickersToSave[0]) {
+                setDayMoods(prev => ({ ...prev, 26: stickersToSave[0] }));
+              }
+              setJournalTitleInput('');
+              setJournalInput('');
+              setJournalImageInput('');
+              showToast('Stamped & saved to your journal');
+            };
+            const startEditingEntry = (entry) => {
+              setEditingJournalId(entry.id);
+              setEditJournalDraft({
+                title: entry.title || '',
+                text: entry.text || '',
+                mood: entry.mood || 'Focused',
+                stickers: entry.stickers && entry.stickers.length ? [...entry.stickers] : ['✨'],
+                image: entry.image || '',
+              });
+            };
+            const saveEditedEntry = () => {
+              if (!editingJournalId) return;
+              setJournalEntries(prev => prev.map(item => {
+                if (item.id !== editingJournalId) return item;
+                const trimmedText = editJournalDraft.text.trim();
+                const trimmedTitle = editJournalDraft.title.trim();
+                return {
+                  ...item,
+                  title: trimmedTitle,
+                  text: trimmedText || trimmedTitle || item.text,
+                  mood: editJournalDraft.mood,
+                  stickers: editJournalDraft.stickers.length ? editJournalDraft.stickers : ['✨'],
+                  image: editJournalDraft.image || '',
+                };
+              }));
+              setEditingJournalId(null);
+              showToast('Updated journal page');
+            };
+
+            return (
+              <div className="flex flex-col gap-gutter-lg anim-enter">
+                <header className="flex flex-wrap items-end justify-between gap-gutter-md">
+                  <div className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tracking-wider" data-design-text-token="label-sm">DAILY PAGES</span>
+                    <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="display-lg">Journal</h1>
+                    <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">Stamp today with labeled stickers, a few honest words, and an optional photo — no rules, no pressure.</p>
+                  </div>
+                  <div className="flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                    <span className="text-body-md leading-none" aria-hidden="true">{selectedStickers.join(' ') || '✨'}</span>
+                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Saturday, Dec 26</span>
+                  </div>
+                </header>
+
+                {/* Top Bento: Energetic Sticker & Little Words Composer + Live Sticker Card Preview */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+                  {/* Left: Interactive Sticker & Little Words Composer */}
+                  <section className="lg:col-span-7 p-gutter-lg rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                    {/* 1. Detailed Sticker Tray */}
+                    <div className="flex flex-col gap-gutter-xs">
+                      <div className="flex items-center justify-between gap-gutter-sm">
+                        <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-sm">1. Pick up to 3 stickers for today</span>
+                        <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{selectedStickers.length} / 3 stamped</span>
+                      </div>
+                      <div className="flex flex-wrap gap-2 p-gutter-sm rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                        {STICKER_CATALOG.map((item, idx) => {
+                          const isPicked = selectedStickers.includes(item.emoji);
+                          const tiltClass = idx % 2 === 0 ? '-rotate-1' : 'rotate-1';
+                          return (
+                            <button
+                              key={item.emoji}
+                              type="button"
+                              title={`${item.label} — ${item.detail}`}
+                              aria-label={`${item.label}: ${item.detail}`}
+                              aria-pressed={isPicked}
+                              onClick={() => toggleSticker(item.emoji)}
+                              className={`inline-flex items-center gap-1.5 px-gutter-sm py-1.5 rounded-xl transition-all duration-state-change cursor-pointer ${
+                                isPicked
+                                  ? `bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm ${tiltClass} ring-2 ring-light-primary/25 dark:ring-dark-primary/25`
+                                  : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant/70 dark:border-dark-outline-variant/70 hover:border-light-primary/60 dark:hover:border-dark-primary/60'
+                              }`}
+                            >
+                              <span className="text-[18px] leading-none" aria-hidden="true">{item.emoji}</span>
+                              <span className="font-label text-label-sm" data-design-text-token="label-sm">{item.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {selectedStickers.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {selectedStickers.map(em => {
+                            const meta = getStickerMeta(em);
+                            return (
+                              <span key={`meta-${em}`} className="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-full bg-light-surface-variant/60 dark:bg-dark-surface-variant/60 text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">
+                                <span aria-hidden="true">{meta.emoji}</span>
+                                <span>{meta.label}: {meta.detail}</span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Vibe / Mood */}
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-sm">2. How did today feel?</span>
+                      <div className="flex flex-wrap items-center gap-gutter-xs">
+                        {['Focused', 'Calm', 'Energized', 'Grateful', 'Reflective', 'Cozy'].map(mood => (
+                          <button
+                            key={mood}
+                            type="button"
+                            onClick={() => setSelectedMood(mood)}
+                            className={`px-gutter-md py-1.5 rounded-full font-label text-label-md transition-all duration-state-change cursor-pointer ${
+                              selectedMood === mood
+                                ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                                : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary'
+                            }`}
+                          >
+                            <span data-design-text-token="label-md">{mood}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 3. Little Words Sparks */}
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-sm">3. Add a little spark (tap to drop into your note)</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {WORD_SPARKS.map(spark => (
+                          <button
+                            key={spark.label}
+                            type="button"
+                            onClick={() => {
+                              if (!journalTitleInput.trim()) setJournalTitleInput(spark.label);
+                              setJournalInput(prev => prev.trim() ? `${prev.trim()} ${spark.phrase}` : spark.phrase);
+                              if (!selectedStickers.includes(spark.sticker)) {
+                                toggleSticker(spark.sticker);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-gutter-sm py-1 rounded-full bg-light-surface-variant/70 dark:bg-dark-surface-variant/70 text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors cursor-pointer"
+                          >
+                            <span className="text-body-sm leading-none" aria-hidden="true">{spark.sticker}</span>
+                            <span className="font-label text-label-sm" data-design-text-token="label-sm">{spark.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 4. Short Title, Cozy Description & Optional Day Photo */}
+                    <div className="flex flex-col gap-gutter-sm">
+                      <input
+                        type="text"
+                        value={journalTitleInput}
+                        onChange={e => setJournalTitleInput(e.target.value)}
+                        placeholder="Give today a short title (optional)..."
+                        className="w-full rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-sm font-title text-title-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+                      />
+                      <textarea
+                        rows={3}
+                        value={journalInput}
+                        onChange={e => setJournalInput(e.target.value)}
+                        onKeyDown={e => {
+                          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSaveJournal();
+                          }
+                        }}
+                        placeholder="Write a few little words about today — a tiny win, a thought, or how it felt..."
+                        className="w-full rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container p-gutter-md font-body text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+                      />
+
+                      {/* Optional 1 image for the day */}
+                      <div className="flex flex-wrap items-center justify-between gap-gutter-sm p-gutter-sm rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-dashed border-light-outline-variant dark:border-dark-outline-variant">
+                        {journalImageInput ? (
+                          <div className="flex items-center justify-between gap-gutter-sm w-full">
+                            <div className="flex items-center gap-gutter-sm min-w-0">
+                              <img src={journalImageInput} alt="Day journal attachment" className="w-12 h-12 rounded-md object-cover border border-light-outline-variant dark:border-dark-outline-variant shrink-0" />
+                              <div className="flex flex-col min-w-0">
+                                <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-sm">Photo attached for today</span>
+                                <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">1 photo max per day</span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setJournalImageInput('')}
+                              className="px-gutter-sm py-1 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer"
+                            >
+                              <span data-design-text-token="label-sm">Remove</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <label className="flex items-center justify-between gap-gutter-sm w-full cursor-pointer">
+                            <div className="flex items-center gap-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              <span className="material-symbols-outlined text-[18px]">add_photo_alternate</span>
+                              <span className="font-body text-body-sm" data-design-text-token="body-sm">Add one photo for today (optional)</span>
+                            </div>
+                            <span className="px-gutter-sm py-1 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-sm">Choose image</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={e => {
+                                const file = e.target.files && e.target.files[0];
+                                readImageFile(file, (url) => setJournalImageInput(url));
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-1">
+                        <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
+                          {wordCount === 0 ? 'Even 5 words is plenty' : `${wordCount} ${wordCount === 1 ? 'word' : 'words'}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleSaveJournal}
+                          className="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
+                          <span data-design-text-token="label-md">Stamp &amp; save page</span>
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Right: Live Sticker Card Preview + Week in Stickers */}
+                  <div className="lg:col-span-5 flex flex-col gap-gutter-md">
+                    {/* Live Sticker Card Preview */}
+                    <section className="relative overflow-hidden p-gutter-lg rounded-xl bg-light-primary text-light-on-primary dark:bg-dark-primary-container dark:text-dark-on-primary-container shadow-md flex flex-col gap-gutter-md">
+                      <div className="flex items-start justify-between gap-gutter-sm">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-label text-label-sm opacity-80" data-design-text-token="label-sm">TODAY&apos;S STICKER CARD</span>
+                          <span className="font-headline text-title-lg" data-design-text-token="title-lg">Saturday, Dec 26</span>
+                        </div>
+                        <span className="px-gutter-sm py-1 rounded-full bg-light-on-primary/15 dark:bg-dark-on-primary-container/15 font-label text-label-sm" data-design-text-token="label-sm">{selectedMood}</span>
+                      </div>
+
+                      {/* Stamped Stickers Cluster with Labels */}
+                      <div className="flex flex-wrap items-center gap-2 py-gutter-xs">
+                        {(selectedStickers.length ? selectedStickers : ['✨']).map((st, idx) => {
+                          const meta = getStickerMeta(st);
+                          return (
+                            <div
+                              key={`${st}-${idx}`}
+                              className={`px-gutter-sm py-2 rounded-2xl bg-light-on-primary/15 dark:bg-dark-on-primary-container/15 backdrop-blur-sm border border-light-on-primary/25 dark:border-dark-on-primary-container/25 flex items-center gap-1.5 shadow-sm ${
+                                idx === 0 ? '-rotate-2' : idx === 1 ? 'rotate-2' : '-rotate-1'
+                              }`}
+                            >
+                              <span className="text-[22px] leading-none" aria-hidden="true">{meta.emoji}</span>
+                              <span className="font-label text-label-sm" data-design-text-token="label-sm">{meta.label}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {journalImageInput && (
+                        <div className="rounded-lg overflow-hidden border border-light-on-primary/20 dark:border-dark-on-primary-container/20">
+                          <img src={journalImageInput} alt="Today's journal photo preview" className="w-full h-36 object-cover" />
+                        </div>
+                      )}
+
+                      <div className="flex flex-col gap-1 pt-gutter-xs border-t border-light-on-primary/20 dark:border-dark-on-primary-container/20">
+                        <span className="font-title text-title-md" data-design-text-token="title-md">
+                          {journalTitleInput.trim() || 'A fresh page for today'}
+                        </span>
+                        <p className="font-body text-body-sm opacity-90 line-clamp-3" data-design-text-token="body-sm">
+                          {journalInput.trim() || 'Pick a few stickers, add a sentence or two, or attach a photo — your card updates live right here.'}
+                        </p>
+                      </div>
+                    </section>
+
+                    {/* Week in Stickers (Visual Diary — no streaks, no badges) */}
+                    <section className="p-gutter-lg rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-sm">
+                      <div className="flex items-center justify-between gap-gutter-sm">
+                        <span className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">This week in stickers</span>
+                        <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Dec 21 — 27</span>
+                      </div>
+                      <div className="grid grid-cols-7 gap-1.5">
+                        {WEEK_STICKERS.map(item => (
+                          <div
+                            key={item.day}
+                            className={`flex flex-col items-center gap-1 py-gutter-xs px-1 rounded-lg border ${
+                              item.isToday
+                                ? 'bg-light-surface-variant/60 dark:bg-dark-surface-variant/60 border-light-primary dark:border-dark-primary'
+                                : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant/50 dark:border-dark-outline-variant/50'
+                            }`}
+                          >
+                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{item.day.slice(0, 3)}</span>
+                            <span className="text-[20px] leading-none h-6 flex items-center justify-center" aria-hidden="true">{item.sticker || '·'}</span>
+                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{item.short}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  </div>
+                </div>
+
+                {/* Past Journal Pages Grid */}
+                <section className="flex flex-col gap-gutter-sm">
+                  <div className="flex items-center justify-between gap-gutter-sm">
+                    <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Your pages</h2>
+                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{journalEntries.length} saved</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+                    {journalEntries.map(entry => {
+                      const entryStickers = entry.stickers && entry.stickers.length ? entry.stickers : ['✨'];
+                      const isEditing = editingJournalId === entry.id;
+
+                      if (isEditing) {
+                        return (
+                          <article
+                            key={entry.id}
+                            className="p-gutter-lg rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-primary dark:border-dark-primary flex flex-col gap-gutter-sm"
+                          >
+                            <div className="flex items-center justify-between gap-gutter-sm">
+                              <span className="font-title text-title-sm text-light-primary dark:text-dark-primary" data-design-text-token="title-sm">Editing page • {entry.date}</span>
+                              <button
+                                type="button"
+                                onClick={() => setEditingJournalId(null)}
+                                className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer"
+                              >
+                                <span data-design-text-token="label-sm">Cancel</span>
+                              </button>
+                            </div>
+
+                            {/* Edit stickers */}
+                            <div className="flex flex-wrap gap-1.5">
+                              {STICKER_CATALOG.map(item => {
+                                const active = editJournalDraft.stickers.includes(item.emoji);
+                                return (
+                                  <button
+                                    key={`edit-${entry.id}-${item.emoji}`}
+                                    type="button"
+                                    onClick={() => {
+                                      setEditJournalDraft(prev => {
+                                        const exists = prev.stickers.includes(item.emoji);
+                                        if (exists) return { ...prev, stickers: prev.stickers.filter(s => s !== item.emoji) };
+                                        if (prev.stickers.length >= 3) return { ...prev, stickers: [...prev.stickers.slice(1), item.emoji] };
+                                        return { ...prev, stickers: [...prev.stickers, item.emoji] };
+                                      });
+                                    }}
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-label text-label-sm cursor-pointer ${
+                                      active
+                                        ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                                        : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant/60 dark:border-dark-outline-variant/60'
+                                    }`}
+                                  >
+                                    <span aria-hidden="true">{item.emoji}</span>
+                                    <span data-design-text-token="label-sm">{item.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {/* Edit mood */}
+                            <div className="flex flex-wrap gap-1.5">
+                              {['Focused', 'Calm', 'Energized', 'Grateful', 'Reflective', 'Cozy'].map(mood => (
+                                <button
+                                  key={`edit-mood-${mood}`}
+                                  type="button"
+                                  onClick={() => setEditJournalDraft(prev => ({ ...prev, mood }))}
+                                  className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm cursor-pointer ${
+                                    editJournalDraft.mood === mood
+                                      ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                                      : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                                  }`}
+                                >
+                                  <span data-design-text-token="label-sm">{mood}</span>
+                                </button>
+                              ))}
+                            </div>
+
+                            <input
+                              type="text"
+                              value={editJournalDraft.title}
+                              onChange={e => setEditJournalDraft(prev => ({ ...prev, title: e.target.value }))}
+                              placeholder="Short title (optional)..."
+                              className="w-full rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-title text-title-sm text-light-on-surface dark:text-dark-on-surface"
+                            />
+                            <textarea
+                              rows={3}
+                              value={editJournalDraft.text}
+                              onChange={e => setEditJournalDraft(prev => ({ ...prev, text: e.target.value }))}
+                              className="w-full rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container p-gutter-sm font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                            />
+
+                            {/* Edit optional photo */}
+                            <div className="flex items-center justify-between gap-gutter-sm p-gutter-xs rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-dashed border-light-outline-variant dark:border-dark-outline-variant">
+                              {editJournalDraft.image ? (
+                                <div className="flex items-center justify-between gap-gutter-sm w-full">
+                                  <img src={editJournalDraft.image} alt="Edited day attachment" className="w-10 h-10 rounded object-cover" />
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditJournalDraft(prev => ({ ...prev, image: '' }))}
+                                    className="font-label text-label-sm text-light-secondary dark:text-dark-secondary cursor-pointer"
+                                  >
+                                    <span data-design-text-token="label-sm">Remove photo</span>
+                                  </button>
+                                </div>
+                              ) : (
+                                <label className="flex items-center justify-between gap-gutter-sm w-full cursor-pointer px-1">
+                                  <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Add optional photo</span>
+                                  <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">Choose image</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={e => {
+                                      const file = e.target.files && e.target.files[0];
+                                      readImageFile(file, (url) => setEditJournalDraft(prev => ({ ...prev, image: url })));
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              )}
+                            </div>
+
+                            <div className="flex justify-end gap-gutter-xs">
+                              <button
+                                type="button"
+                                onClick={saveEditedEntry}
+                                className="px-gutter-md py-1.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm cursor-pointer"
+                              >
+                                <span data-design-text-token="label-sm">Save changes</span>
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      }
+
+                      return (
+                        <article
+                          key={entry.id}
+                          className="p-gutter-lg rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-sm hover:border-light-primary/60 dark:hover:border-dark-primary/60 transition-colors"
+                        >
+                          <div className="flex items-start justify-between gap-gutter-sm">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {entryStickers.map((st, idx) => {
+                                const meta = getStickerMeta(st);
+                                return (
+                                  <span
+                                    key={`${entry.id}-${st}-${idx}`}
+                                    title={meta.detail}
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 ${
+                                      idx % 2 === 0 ? '-rotate-1' : 'rotate-1'
+                                    }`}
+                                  >
+                                    <span className="text-[16px] leading-none" aria-hidden="true">{meta.emoji}</span>
+                                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{meta.label}</span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span className="px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-on-surface-variant dark:bg-dark-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">{entry.mood}</span>
+                              <button
+                                type="button"
+                                aria-label="Edit entry"
+                                onClick={() => startEditingEntry(entry)}
+                                className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[16px]">edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Delete entry"
+                                onClick={() => {
+                                  setJournalEntries(prev => prev.filter(item => item.id !== entry.id));
+                                  showToast('Removed journal page');
+                                }}
+                                className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[16px]">close</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {entry.image && (
+                            <div className="rounded-lg overflow-hidden border border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                              <img src={entry.image} alt={entry.title || 'Journal day photo'} className="w-full h-44 object-cover" />
+                            </div>
+                          )}
+
+                          <div className="flex flex-col gap-1">
+                            {entry.title && (
+                              <h3 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">{entry.title}</h3>
+                            )}
+                            <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-md">{entry.text}</p>
+                          </div>
+
+                          <div className="pt-gutter-xs border-t border-light-outline-variant/40 dark:border-dark-outline-variant/40 flex items-center justify-between gap-gutter-sm">
+                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{entry.date}</span>
+                            <div className="flex items-center gap-1">
+                              {['❤️', '✨', '🌿'].map(quickSt => (
+                                <button
+                                  key={quickSt}
+                                  type="button"
+                                  aria-label={`Stamp ${quickSt} on entry`}
+                                  onClick={() => {
+                                    setJournalEntries(prev => prev.map(item => {
+                                      if (item.id !== entry.id) return item;
+                                      const current = item.stickers || [];
+                                      if (current.includes(quickSt)) return item;
+                                      return { ...item, stickers: [...current.slice(-2), quickSt] };
+                                    }));
+                                  }}
+                                  className="w-6 h-6 rounded-full hover:bg-light-surface-container dark:hover:bg-dark-surface-container flex items-center justify-center text-[13px] opacity-70 hover:opacity-100 transition-opacity cursor-pointer"
+                                >
+                                  <span aria-hidden="true">{quickSt}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            );
+          })()}
+
+          {/* SETTINGS VIEW */}
+          {activeNav === 'settings' && (
+            <div className="flex flex-col gap-gutter-lg anim-enter">
+              <header className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">PREFERENCES & SYNC</span>
+                <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="display-lg">Settings</h1>
+              </header>
+              <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                <div className="flex flex-col gap-gutter-md py-gutter-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                    <div className="flex flex-col">
+                      <span className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">Color themes</span>
+                      <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Choose from 2 light and 2 dark palettes across the entire planner</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={toggleLightDark}
+                      className="px-gutter-md py-gutter-xs rounded-full bg-light-surface-variant text-light-on-surface-variant dark:bg-dark-surface-variant dark:text-dark-on-surface-variant font-label text-label-md inline-flex items-center gap-gutter-xs cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">{darkMode ? 'light_mode' : 'dark_mode'}</span>
+                      <span data-design-text-token="label-md">{darkMode ? 'Switch to light' : 'Switch to dark'}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                    {COLOR_THEMES.map(t => {
+                      const isSelected = themeId === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            selectTheme(t.id);
+                            showToast(`Switched to ${t.name}`);
+                          }}
+                          aria-pressed={isSelected}
+                          className={`p-gutter-md rounded-md border text-left transition-all duration-state-change flex items-center justify-between gap-gutter-md cursor-pointer ${
+                            isSelected
+                              ? 'bg-light-surface-variant/60 dark:bg-dark-surface-variant/60 border-light-primary dark:border-dark-primary ring-1 ring-light-primary dark:ring-dark-primary'
+                              : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant hover:border-light-outline dark:hover:border-dark-outline'
+                          }`}
+                        >
+                          <div className="flex items-center gap-gutter-sm min-w-0">
+                            <div className="flex items-center -space-x-1.5 shrink-0">
+                              {t.swatches.map((hex, i) => (
+                                <span
+                                  key={i}
+                                  className="w-5 h-5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant"
+                                  style={{ backgroundColor: hex }}
+                                />
+                              ))}
+                            </div>
+                            <div className="flex flex-col min-w-0">
+                              <div className="flex items-center gap-gutter-xs">
+                                <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-sm">{t.name}</span>
+                                <span className="px-2 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" data-design-text-token="label-sm">
+                                  {t.mode === 'dark' ? 'Dark' : 'Light'}
+                                </span>
+                              </div>
+                              <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate" data-design-text-token="body-sm">{t.description}</span>
+                            </div>
+                          </div>
+                          {isSelected && (
+                            <span className="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary shrink-0" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Device & Display Layout Selector */}
+                <div className="flex flex-col gap-gutter-md py-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                    <div className="flex flex-col">
+                      <span className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">Device &amp; display layout</span>
+                      <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Adapts automatically to your screen, or lock a layout for Phone, 12.1&Prime; Tablet (266 &times; 192.8 mm), or PC</span>
+                    </div>
+                    <span className="px-gutter-sm py-1 rounded-full bg-light-surface-variant text-light-on-surface-variant dark:bg-dark-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">
+                      Active: {resolvedDevice === 'phone' ? 'Phone' : resolvedDevice === 'tablet-portrait' ? '12.1″ Tablet (Portrait)' : resolvedDevice === 'tablet-landscape' ? '12.1″ Tablet (Landscape)' : 'PC / Desktop'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-sm">
+                    {[
+                      { id: 'auto', name: 'Auto (detect screen)', detail: 'Follows current window & orientation', icon: 'devices' },
+                      { id: 'phone', name: 'Phone', detail: '390px • Single column & bottom bar', icon: 'smartphone' },
+                      { id: 'tablet-portrait', name: '12.1″ Tablet — Portrait', detail: '192.8 × 266 mm • Slim icon rail', icon: 'tablet_mac' },
+                      { id: 'tablet-landscape', name: '12.1″ Tablet — Landscape', detail: '266 × 192.8 mm • Compact sidebar', icon: 'tablet' },
+                      { id: 'pc', name: 'PC / Desktop', detail: '1280px+ • Full sidebar & wide view', icon: 'desktop_windows' },
+                    ].map(opt => {
+                      const active = deviceMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            selectDeviceMode(opt.id);
+                            showToast(`Layout set to ${opt.name}`);
+                          }}
+                          className={`p-gutter-md rounded-md border text-left transition-all duration-state-change flex items-center justify-between gap-gutter-sm cursor-pointer ${
+                            active
+                              ? 'bg-light-surface-variant/60 dark:bg-dark-surface-variant/60 border-light-primary dark:border-dark-primary ring-1 ring-light-primary dark:ring-dark-primary'
+                              : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant hover:border-light-outline dark:hover:border-dark-outline'
+                          }`}
+                        >
+                          <div className="flex items-center gap-gutter-sm min-w-0">
+                            <span className={`material-symbols-outlined text-[20px] shrink-0 ${active ? 'text-light-primary dark:text-dark-primary' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`}>{opt.icon}</span>
+                            <div className="flex flex-col min-w-0">
+                              <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-sm">{opt.name}</span>
+                              <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate" data-design-text-token="body-sm">{opt.detail}</span>
+                            </div>
+                          </div>
+                          {active && (
+                            <span className="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-primary shrink-0" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between py-gutter-xs border-t border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="flex flex-col">
+                    <span className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">IndexedDB Offline Sync</span>
+                    <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Local-first storage with zero push notifications</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOfflineSyncEnabled(s => !s);
+                      showToast(offlineSyncEnabled ? 'Paused background sync' : 'Offline sync active');
+                    }}
+                    className="px-gutter-md py-gutter-xs rounded-full bg-light-surface-variant text-light-on-surface-variant dark:bg-dark-surface-variant dark:text-dark-on-surface-variant font-label text-label-md"
+                  >
+                    <span data-design-text-token="label-md">{offlineSyncEnabled ? 'Enabled' : 'Paused'}</span>
+                  </button>
+                </div>
+
+                {/* Signed-in Profile & Lock */}
+                <div className="flex flex-wrap items-center justify-between gap-gutter-sm py-gutter-xs border-t border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="flex flex-col">
+                    <span className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">
+                      {authUser?.displayName || authUser?.username} (@{authUser?.username})
+                    </span>
+                    <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">
+                      Signed in as {authUser?.role === 'admin' ? 'Admin' : 'User'} • Profile syncs automatically
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="inline-flex items-center gap-1.5 px-gutter-md py-gutter-xs rounded-full border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">lock</span>
+                    <span data-design-text-token="label-md">Lock / Sign out</span>
+                  </button>
+                </div>
+              </section>
+
+              {authUser?.role === 'admin' && (
+                <AdminUsersPanel token={authToken} currentUser={authUser} showToast={showToast} />
+              )}
+            </div>
+          )}
+
+        </div>
+      </main>
+
+      {/* Phone Fixed Bottom Navigation */}
+      {isPhone && (
+        <nav aria-label="Mobile bottom navigation" className="fixed bottom-0 inset-x-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-t border-light-outline-variant dark:border-dark-outline-variant px-gutter-sm py-gutter-xs grid grid-cols-5">
+          {[
+            { id: 'dashboard', label: 'Home', icon: 'space_dashboard' },
+            { id: 'tasks', label: 'Tasks', icon: 'check_circle' },
+            { id: 'journal', label: 'Journal', icon: 'edit_note' },
+            { id: 'habits', label: 'Habits', icon: 'local_fire_department' },
+            { id: 'settings', label: 'Settings', icon: 'settings' },
+          ].map(tab => {
+            const isActive = activeNav === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveNav(tab.id)}
+                className={`flex flex-col items-center justify-center gap-0.5 py-gutter-xs rounded ${
+                  isActive ? 'text-light-primary dark:text-dark-primary' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                }`}
+              >
+                <span
+                  className="material-symbols-outlined text-[20px]"
+                  style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+                >
+                  {tab.icon}
+                </span>
+                <span className="font-label text-label-sm" data-design-text-token="label-sm">{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
+    </div>
+  );
+}
+
+
+function AuthShell() {
+  const [auth, setAuth] = useState(null);
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    let token = '';
+    try { token = localStorage.getItem(SESSION_TOKEN_KEY) || ''; } catch {}
+    if (!token) {
+      setChecking(false);
+      return;
+    }
+    fetch('/api/profile', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async res => {
+        if (!res.ok) {
+          try { localStorage.removeItem(SESSION_TOKEN_KEY); } catch {}
+          return;
+        }
+        const data = await res.json();
+        setAuth({ token, user: data.user, state: data.state });
+      })
+      .catch(() => {})
+      .finally(() => setChecking(false));
+  }, []);
+
+  async function handleLogout() {
+    const token = auth?.token;
+    if (token) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+    try { localStorage.removeItem(SESSION_TOKEN_KEY); } catch {}
+    setAuth(null);
+  }
+
+  if (checking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-light-surface dark:bg-dark-surface text-light-on-surface-variant dark:text-dark-on-surface-variant font-body text-body-md">
+        Loading Daybook...
+      </div>
+    );
+  }
+
+  if (!auth) {
+    return (
+      <LoginGate
+        onAuthenticated={data => setAuth({ token: data.token, user: data.user, state: data.state })}
+      />
+    );
+  }
+
+  return (
+    <PersonalPlannerApp
+      key={auth.user.id}
+      authUser={auth.user}
+      authToken={auth.token}
+      initialState={auth.state}
+      onLogout={handleLogout}
+    />
+  );
+}
+
+export default AuthShell;

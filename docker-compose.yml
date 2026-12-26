@@ -1,0 +1,12 @@
+services:
+  daybook:
+    build: .
+    container_name: daybook-planner
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - ./server/data:/app/server/data
+    environment:
+      - NODE_ENV=production
+      - PORT=3001

@@ -1,0 +1,67 @@
+name: CI/CD — Build & Deploy to InstaBox
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Verify & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check backend syntax
+        run: node --check server/index.js
+
+      - name: Build frontend
+        run: npm run build
+
+  deploy:
+    name: Deploy to InstaBox
+    needs: build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      SSH_HOST: ${{ secrets.INSTABOX_SSH_HOST }}
+      SSH_PORT: ${{ secrets.INSTABOX_SSH_PORT }}
+      SSH_USER: ${{ secrets.INSTABOX_SSH_USER }}
+      SSH_KEY: ${{ secrets.INSTABOX_SSH_KEY }}
+    steps:
+      - name: Check if InstaBox SSH secrets are configured
+        id: check
+        run: |
+          if [ -n "$SSH_HOST" ] && [ -n "$SSH_USER" ] && [ -n "$SSH_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping deploy: add INSTABOX_SSH_HOST, INSTABOX_SSH_PORT, INSTABOX_SSH_USER, and INSTABOX_SSH_KEY in GitHub repo secrets."
+          fi
+
+      - name: Checkout repository
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Deploy over SSH
+        if: steps.check.outputs.configured == 'true'
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          PORT="${SSH_PORT:-2222}"
+          tar --exclude=node_modules --exclude=dist --exclude=server/data --exclude=.git -czf /tmp/daybook.tar.gz .
+          scp -i ~/.ssh/deploy_key -P "$PORT" -o StrictHostKeyChecking=accept-new /tmp/daybook.tar.gz "$SSH_USER@$SSH_HOST:/data/daybook.tar.gz"
+          ssh -i ~/.ssh/deploy_key -p "$PORT" -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" \
+            "mkdir -p /data/daybook && tar -xzf /data/daybook.tar.gz -C /data/daybook && rm -f /data/daybook.tar.gz && cd /data/daybook && docker compose up -d --build && curl -fsS http://127.0.0.1:3001/api/health"
+          rm -f ~/.ssh/deploy_key /tmp/daybook.tar.gz

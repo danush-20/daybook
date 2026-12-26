@@ -1,0 +1,9 @@
+{
+  "name": "Daybook Personal Planner",
+  "short_name": "Daybook",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FFF8F5",
+  "theme_color": "#5300B7",
+  "description": "A responsive personal planner dashboard for daily focus, tasks, projects, habits, reading, and journaling."
+}
