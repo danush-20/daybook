@@ -42,11 +42,11 @@ jobs:
       - name: Check if InstaBox SSH secrets are configured
         id: check
         run: |
-          if [ -n "$SSH_HOST" ] && [ -n "$SSH_USER" ] && [ -n "$SSH_KEY" ]; then
+          if [ -n "$SSH_HOST" ] && [ -n "$SSH_USER" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping deploy: add INSTABOX_SSH_HOST, INSTABOX_SSH_PORT, INSTABOX_SSH_USER, and INSTABOX_SSH_KEY in GitHub repo secrets."
+            echo "Skipping deploy: add INSTABOX_SSH_HOST, INSTABOX_SSH_PORT, and INSTABOX_SSH_USER in GitHub repo secrets."
           fi
 
       - name: Checkout repository
@@ -57,11 +57,17 @@ jobs:
         if: steps.check.outputs.configured == 'true'
         run: |
           mkdir -p ~/.ssh
-          echo "$SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
           PORT="${SSH_PORT:-2222}"
+          SSH_ARGS=(-p "$PORT" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+          SCP_ARGS=(-P "$PORT" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+          if [ -n "$SSH_KEY" ]; then
+            echo "$SSH_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            SSH_ARGS+=(-i ~/.ssh/deploy_key)
+            SCP_ARGS+=(-i ~/.ssh/deploy_key)
+          fi
           tar --exclude=node_modules --exclude=dist --exclude=server/data --exclude=.git -czf /tmp/daybook.tar.gz .
-          scp -i ~/.ssh/deploy_key -P "$PORT" -o StrictHostKeyChecking=accept-new /tmp/daybook.tar.gz "$SSH_USER@$SSH_HOST:/data/daybook.tar.gz"
-          ssh -i ~/.ssh/deploy_key -p "$PORT" -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" \
+          scp "${SCP_ARGS[@]}" /tmp/daybook.tar.gz "$SSH_USER@$SSH_HOST:/data/daybook.tar.gz"
+          ssh "${SSH_ARGS[@]}" "$SSH_USER@$SSH_HOST" \
             "mkdir -p /data/daybook && tar -xzf /data/daybook.tar.gz -C /data/daybook && rm -f /data/daybook.tar.gz && cd /data/daybook && docker compose up -d --build && curl -fsS http://127.0.0.1:3001/api/health"
           rm -f ~/.ssh/deploy_key /tmp/daybook.tar.gz
