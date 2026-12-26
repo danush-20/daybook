@@ -917,13 +917,13 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             return (
           <section className="overflow-hidden rounded-xl border border-light-outline-variant dark:border-dark-outline-variant anim-enter">
             <div className="relative bg-light-primary text-light-on-primary dark:bg-dark-surface-container-high dark:text-dark-on-surface p-gutter-lg md:p-gutter-xl">
-              {/* Top-Right Lock Button */}
+              {/* Top-Right Lock Button (hidden on phone since phone top bar already has a Lock icon) */}
               <button
                 type="button"
                 aria-label="Lock Daybook"
                 title="Lock Daybook"
                 onClick={onLogout}
-                className="absolute top-gutter-md right-gutter-md z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container-lowest/20 hover:bg-light-surface-container-lowest/35 dark:bg-dark-surface-container-lowest/50 dark:hover:bg-dark-surface-container-lowest/80 text-light-on-primary dark:text-dark-on-surface border border-light-on-primary/25 dark:border-dark-outline-variant/60 backdrop-blur-sm transition-all active:scale-95"
+                className="hidden sm:inline-flex absolute top-gutter-md right-gutter-md z-20 items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container-lowest/20 hover:bg-light-surface-container-lowest/35 dark:bg-dark-surface-container-lowest/50 dark:hover:bg-dark-surface-container-lowest/80 text-light-on-primary dark:text-dark-on-surface border border-light-on-primary/25 dark:border-dark-outline-variant/60 backdrop-blur-sm transition-all active:scale-95"
               >
                 <span className="material-symbols-outlined text-[16px]">lock</span>
                 <span className="font-label text-label-sm">Lock</span>
@@ -999,7 +999,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
               <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-gutter-lg">
                 <div className="flex flex-col gap-gutter-md flex-1">
-                  <div className="flex flex-wrap items-center gap-gutter-sm">
+                  <div className="flex flex-wrap items-center gap-gutter-sm sm:pr-24">
                     <span className="font-label text-label-sm px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface tabular-nums" data-design-text-token="label-sm">
                       SATURDAY • DECEMBER 26
                     </span>
