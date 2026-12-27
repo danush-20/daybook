@@ -320,7 +320,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [newBookTitle, setNewBookTitle] = useState('');
   const [newBookAuthor, setNewBookAuthor] = useState('');
   const [newBookPages, setNewBookPages] = useState('280');
-  const [newBookTone, setNewBookTone] = useState('plum');
+  const [editingBookId, setEditingBookId] = useState(null);
+  const [editBookDraft, setEditBookDraft] = useState({ title: '', author: '', totalPages: '' });
   const [newQuoteText, setNewQuoteText] = useState('');
   const [customPagesInput, setCustomPagesInput] = useState('10');
 
@@ -4270,7 +4271,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             function handleAddBook() {
               const title = newBookTitle.trim();
               if (!title) return;
-              const total = Math.max(50, parseInt(newBookPages, 10) || 260);
+              const total = Math.max(1, parseInt(newBookPages, 10) || 260);
+              const autoTones = ['plum', 'coral', 'amber', 'emerald', 'espresso'];
               const newId = `bk-${Date.now()}`;
               const created = {
                 id: newId,
@@ -4279,7 +4281,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 currentPage: 0,
                 totalPages: total,
                 status: 'reading',
-                tone: newBookTone,
+                tone: autoTones[books.length % autoTones.length],
                 height: 'h-48',
                 note: `Just added to your shelf (0 of ${total} pages).`,
               };
@@ -4289,6 +4291,62 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               setNewBookAuthor('');
               setShowAddBookForm(false);
               showToast(`Added "${title}" to your shelf`);
+            }
+
+            function startEditBook(book) {
+              setEditingBookId(book.id);
+              setEditBookDraft({
+                title: book.title,
+                author: book.author,
+                totalPages: String(book.totalPages),
+              });
+            }
+
+            function saveEditBook() {
+              if (!editingBookId) return;
+              const title = editBookDraft.title.trim();
+              if (!title) {
+                showToast('Book title cannot be empty');
+                return;
+              }
+              const author = editBookDraft.author.trim() || 'Personal Library';
+              const total = Math.max(1, parseInt(editBookDraft.totalPages, 10) || 1);
+              let updatedCurrent = 0;
+              setBooks(prev =>
+                prev.map(b => {
+                  if (b.id !== editingBookId) return b;
+                  const nextCurrent = Math.min(b.currentPage, total);
+                  updatedCurrent = nextCurrent;
+                  const isDone = nextCurrent >= total;
+                  return {
+                    ...b,
+                    title,
+                    author,
+                    totalPages: total,
+                    currentPage: nextCurrent,
+                    status: isDone ? 'finished' : 'reading',
+                    note: isDone
+                      ? `Finished! All ${total} pages complete.`
+                      : `You're on page ${nextCurrent} of ${total}.`,
+                  };
+                })
+              );
+              setPagesRead(updatedCurrent);
+              setEditingBookId(null);
+              showToast(`Updated "${title}"`);
+            }
+
+            function deleteBook(bookId) {
+              const target = books.find(b => b.id === bookId);
+              const remaining = books.filter(b => b.id !== bookId);
+              setBooks(remaining);
+              if (editingBookId === bookId) setEditingBookId(null);
+              if (selectedBookId === bookId) {
+                const nextBook = remaining[0] || null;
+                setSelectedBookId(nextBook ? nextBook.id : null);
+                setPagesRead(nextBook ? nextBook.currentPage : 0);
+              }
+              if (target) showToast(`Removed "${target.title}"`);
             }
 
             return (
@@ -4312,7 +4370,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 {/* Add Book Form */}
                 {showAddBookForm && (
                   <div className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-primary dark:border-dark-primary grid grid-cols-1 sm:grid-cols-12 gap-gutter-sm items-end anim-enter">
-                    <div className="sm:col-span-4 flex flex-col gap-1">
+                    <div className="sm:col-span-5 flex flex-col gap-1">
                       <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Book title</label>
                       <input
                         type="text"
@@ -4328,7 +4386,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
                       />
                     </div>
-                    <div className="sm:col-span-3 flex flex-col gap-1">
+                    <div className="sm:col-span-4 flex flex-col gap-1">
                       <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Author</label>
                       <input
                         type="text"
@@ -4348,25 +4406,11 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Pages</label>
                       <input
                         type="number"
+                        min="1"
                         value={newBookPages}
                         onChange={e => setNewBookPages(e.target.value)}
                         className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
                       />
-                    </div>
-                    <div className="sm:col-span-2 flex flex-col gap-1">
-                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Spine</label>
-                      <select
-                        aria-label="Book spine color"
-                        value={newBookTone}
-                        onChange={e => setNewBookTone(e.target.value)}
-                        className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
-                      >
-                        <option value="plum">Plum</option>
-                        <option value="coral">Coral</option>
-                        <option value="amber">Amber</option>
-                        <option value="emerald">Sage</option>
-                        <option value="espresso">Espresso</option>
-                      </select>
                     </div>
                     <button
                       type="button"
@@ -4558,8 +4602,85 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           <span data-design-text-token="label-sm">Mark finished</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        aria-label={`Edit ${selectedBook.title}`}
+                        title="Edit book details"
+                        onClick={() => (editingBookId === selectedBook.id ? setEditingBookId(null) : startEditBook(selectedBook))}
+                        className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface font-label text-label-sm hover:border-light-primary dark:hover:border-dark-primary transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">edit</span>
+                        <span>{editingBookId === selectedBook.id ? 'Close' : 'Edit'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${selectedBook.title}`}
+                        title="Remove book"
+                        onClick={() => deleteBook(selectedBook.id)}
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">delete</span>
+                      </button>
                     </div>
                   </div>
+
+                  {editingBookId === selectedBook.id && (
+                    <div className="p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant grid grid-cols-1 sm:grid-cols-12 gap-gutter-sm items-end anim-enter">
+                      <div className="sm:col-span-5 flex flex-col gap-1">
+                        <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Book title</label>
+                        <input
+                          type="text"
+                          value={editBookDraft.title}
+                          onChange={e => setEditBookDraft(prev => ({ ...prev, title: e.target.value }))}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              saveEditBook();
+                            }
+                          }}
+                          className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                        />
+                      </div>
+                      <div className="sm:col-span-4 flex flex-col gap-1">
+                        <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Author</label>
+                        <input
+                          type="text"
+                          value={editBookDraft.author}
+                          onChange={e => setEditBookDraft(prev => ({ ...prev, author: e.target.value }))}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              saveEditBook();
+                            }
+                          }}
+                          className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                        />
+                      </div>
+                      <div className="sm:col-span-2 flex flex-col gap-1">
+                        <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Pages</label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={editBookDraft.totalPages}
+                          onChange={e => setEditBookDraft(prev => ({ ...prev, totalPages: e.target.value }))}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              saveEditBook();
+                            }
+                          }}
+                          className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={saveEditBook}
+                        className="sm:col-span-1 px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  )}
 
                   <div className="flex items-center gap-gutter-md">
                     <div className="flex-1 h-2.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
