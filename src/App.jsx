@@ -437,7 +437,10 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const totalItems = tasks.length + habits.length;
   const completedTotal = completedTasks + completedHabits;
   const dailyPercent = Math.round((completedTotal / Math.max(totalItems, 1)) * 100);
-  const readingPercent = Math.min(100, Math.round((pagesRead / totalPages) * 100));
+  const activeBook = books.find(b => b.id === selectedBookId) || books.find(b => b.status === 'reading') || books[0] || null;
+  const displayPagesRead = activeBook ? activeBook.currentPage : 0;
+  const displayTotalPages = activeBook ? Math.max(activeBook.totalPages, 1) : 0;
+  const readingPercent = activeBook ? Math.min(100, Math.round((displayPagesRead / displayTotalPages) * 100)) : 0;
   const waterPercent = Math.min(100, Math.round((waterGlasses / waterGoal) * 100));
 
   const ringRadius = 56;
@@ -828,11 +831,34 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   }
 
   function handleLogPages() {
-    setPagesRead(prev => {
-      const next = Math.min(totalPages, prev + 10);
-      showToast(`Reading logged (+10 pages → p. ${next})`);
-      return next;
-    });
+    if (!activeBook) {
+      setActiveNav('reading');
+      showToast('Add a book in Reading to start tracking pages');
+      return;
+    }
+    if (activeBook.currentPage >= activeBook.totalPages) {
+      showToast(`"${activeBook.title}" is already finished (p. ${activeBook.totalPages} / ${activeBook.totalPages})`);
+      return;
+    }
+    const nextPage = Math.min(activeBook.totalPages, activeBook.currentPage + 10);
+    const isDone = nextPage >= activeBook.totalPages;
+    setBooks(prev =>
+      prev.map(b =>
+        b.id === activeBook.id
+          ? {
+              ...b,
+              currentPage: nextPage,
+              status: isDone ? 'finished' : 'reading',
+              note: isDone
+                ? `Finished! All ${b.totalPages} pages complete.`
+                : `You're on page ${nextPage} of ${b.totalPages}. Great pace.`,
+            }
+          : b
+      )
+    );
+    setSelectedBookId(activeBook.id);
+    setPagesRead(nextPage);
+    showToast(isDone ? `Finished "${activeBook.title}"!` : `Logged +10 pages on "${activeBook.title}" → p. ${nextPage}`);
   }
 
   function handleShiftLate() {
@@ -1602,7 +1628,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 <div className="w-full h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
                   <div className="h-full rounded-full bg-light-secondary dark:bg-dark-secondary transition-all duration-progress-fill" style={{ width: `${readingPercent}%` }}></div>
                 </div>
-                <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate" data-design-text-token="body-sm">p. {pagesRead} / {totalPages}</span>
+                <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate" data-design-text-token="body-sm">
+                  {activeBook ? `${activeBook.title} • p. ${displayPagesRead}/${displayTotalPages}` : 'No book yet'}
+                </span>
               </div>
             </article>
 
@@ -1651,8 +1679,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             })()}
           </section>
 
-          {/* INTERACTIVE "YOUR DAY" SWIMLANE TIMELINE */}
-          <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
+          {/* INTERACTIVE "YOUR DAY" SWIMLANE TIMELINE + STUDY PROGRESS */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+          <section className="lg:col-span-7 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
             <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
               <div className="flex flex-col gap-gutter-xs">
                 <div className="flex flex-wrap items-center gap-gutter-sm">
@@ -1797,6 +1826,10 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               );
             })()}
           </section>
+          <div className="lg:col-span-5">
+            {renderStudyProgressCard()}
+          </div>
+          </div>
 
           {/* 2-COLUMN WORKSPACE: ADAPTIVE TODAY'S PRIORITIES + WEEKLY MOMENTUM & HABITS */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
@@ -2262,8 +2295,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   </span>
                 </div>
               </section>
-
-              {renderStudyProgressCard()}
             </div>
           </div>
             </>
@@ -4048,7 +4079,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   }
                   const nextPage = Math.min(b.totalPages, b.currentPage + delta);
                   const isDone = nextPage >= b.totalPages;
-                  if (b.id === 'bk1') setPagesRead(nextPage);
+                  setPagesRead(nextPage);
                   showToast(isDone ? `Finished "${b.title}"!` : `Logged +${delta} pages on "${b.title}" → p. ${nextPage}`);
                   return {
                     ...b,
@@ -4064,7 +4095,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               setBooks(prev =>
                 prev.map(b => {
                   if (b.id !== bookId) return b;
-                  if (b.id === 'bk1') setPagesRead(0);
+                  setPagesRead(0);
                   showToast(`Reset "${b.title}" to p. 0`);
                   return {
                     ...b,
