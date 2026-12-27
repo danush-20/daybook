@@ -4246,19 +4246,45 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             ];
             const consistencyRate = Math.round((heatmapLevels.filter(lvl => lvl > 0).length / heatmapLevels.length) * 100);
 
-            const dawnTasksDone = (streakCheckedInToday ? 1 : 0) + (completedHabits >= 3 ? 1 : 0) + (waterGlasses >= 4 ? 1 : 0);
+            const studyStreakDays = (() => {
+              if (studyTopics.length === 0) return 0;
+              let streak = 0;
+              const cursor = new Date();
+              cursor.setHours(0, 0, 0, 0);
+              for (let i = 0; i < 365; i++) {
+                const y = cursor.getFullYear();
+                const m = String(cursor.getMonth() + 1).padStart(2, '0');
+                const day = String(cursor.getDate()).padStart(2, '0');
+                const key = `${y}-${m}-${day}`;
+                const allStudied = studyTopics.every(st => (st.logs || []).some(l => l.date === key));
+                if (!allStudied) break;
+                streak += 1;
+                cursor.setDate(cursor.getDate() - 1);
+              }
+              return streak;
+            })();
             const badges = [
               { id: 'b-7day', title: '7-Day Igniter', desc: 'Completed a full week without missing', icon: 'local_fire_department', progress: `${Math.min(7, streakDays)}/7 days`, pct: Math.min(100, Math.round((streakDays / 7) * 100)), tone: 'primary' },
               { id: 'b-5km', title: '5km Trailblazer', desc: 'Logged 3+ morning runs this week', icon: 'directions_run', progress: '0/3 runs', pct: 0, tone: 'success' },
               { id: 'b-hydro', title: 'Hydration Pro', desc: 'Hit 8 glasses for 5 straight days', icon: 'water_drop', progress: `${waterGlasses}/8 today`, pct: waterPercent, tone: 'tertiary' },
-              { id: 'b-early', title: 'Dawn Ritualist', desc: 'Check in today, finish 3+ habits, and drink 4+ glasses of water', icon: 'wb_sunny', progress: `${dawnTasksDone}/3 tasks`, pct: Math.round((dawnTasksDone / 3) * 100), tone: 'secondary' },
+              { id: 'b-early', title: 'Dawn Ritualist', desc: 'Complete all study topics for 7 days in a row', icon: 'wb_sunny', progress: `${Math.min(7, studyStreakDays)}/7 days`, pct: Math.min(100, Math.round((studyStreakDays / 7) * 100)), tone: 'secondary' },
               { id: 'b-14day', title: '14-Day Iron Will', desc: `${Math.max(0, 14 - streakDays)} more days to unlock Gold tier`, icon: 'military_tech', progress: `${streakDays}/14 days`, pct: Math.min(100, Math.round((streakDays / 14) * 100)), tone: 'primary' },
               { id: 'b-10k', title: '10K Step Surge', desc: 'Reach 10,000 active steps today', icon: 'footprint', progress: `${dailySteps.toLocaleString()}/10k`, pct: stepPct, tone: 'success' },
             ];
 
+            const allHabitsCompleted = habits.length > 0 && completedHabits === habits.length;
+
             function handleCheckInStreak() {
               if (streakCheckedInToday) {
                 showToast(`Streak already locked in at ${streakDays} days!`);
+                return;
+              }
+              if (!allHabitsCompleted) {
+                showToast(
+                  habits.length === 0
+                    ? 'Add a habit first before checking in'
+                    : `Complete all habits first (${completedHabits}/${habits.length} done)`
+                );
                 return;
               }
               setStreakCheckedInToday(true);
@@ -4335,15 +4361,33 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
                       <button
                         type="button"
+                        disabled={!streakCheckedInToday && !allHabitsCompleted}
+                        title={
+                          streakCheckedInToday
+                            ? 'Streak secured for today'
+                            : allHabitsCompleted
+                              ? 'Check in to secure your streak'
+                              : `Complete all habits first (${completedHabits}/${habits.length} done)`
+                        }
                         onClick={handleCheckInStreak}
                         className={`inline-flex items-center gap-1.5 px-gutter-lg py-gutter-sm rounded-full font-label text-label-md transition-all ${
                           streakCheckedInToday
                             ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
-                            : 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary hover:shadow-md'
+                            : allHabitsCompleted
+                              ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary hover:shadow-md cursor-pointer'
+                              : 'bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant opacity-60 cursor-not-allowed'
                         }`}
                       >
-                        <span className="material-symbols-outlined text-[18px]">{streakCheckedInToday ? 'verified' : 'local_fire_department'}</span>
-                        <span data-design-text-token="label-md">{streakCheckedInToday ? 'Streak Secured' : 'Check in Today'}</span>
+                        <span className="material-symbols-outlined text-[18px]">
+                          {streakCheckedInToday ? 'verified' : allHabitsCompleted ? 'local_fire_department' : 'lock'}
+                        </span>
+                        <span data-design-text-token="label-md">
+                          {streakCheckedInToday
+                            ? 'Streak Secured'
+                            : allHabitsCompleted
+                              ? 'Check in Today'
+                              : `Check in (${completedHabits}/${habits.length})`}
+                        </span>
                       </button>
                     </div>
                   </div>
