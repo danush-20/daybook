@@ -25,7 +25,7 @@ function createEmptyState() {
     journalEntries: [],
     quotes: [],
     dashboardHabits: [],
-    roadmapItems: [],
+    studyTopics: [],
     projects: [],
     activeProjectId: null,
     pinnedProjectId: null,

@@ -288,9 +288,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [newBlockTitle, setNewBlockTitle] = useState('');
   const [newBlockTime, setNewBlockTime] = useState('');
   const [newBlockLane, setNewBlockLane] = useState('Morning');
-  const [roadmapItems, setRoadmapItems] = useState(() => (Array.isArray(s.roadmapItems) ? s.roadmapItems : []));
-  const [newRoadmapLabel, setNewRoadmapLabel] = useState('');
-  const [newRoadmapQuarter, setNewRoadmapQuarter] = useState('Q1');
+  const [studyTopics, setStudyTopics] = useState(() => (Array.isArray(s.studyTopics) ? s.studyTopics : []));
+  const [newStudyTopicName, setNewStudyTopicName] = useState('');
   const [projects, setProjects] = useState(() => (Array.isArray(s.projects) ? s.projects : INITIAL_PROJECTS));
   const [activeProjectId, setActiveProjectId] = useState(() => s.activeProjectId ?? null);
   const [pinnedProjectId, setPinnedProjectId] = useState(() => s.pinnedProjectId ?? null);
@@ -360,7 +359,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
         journalEntries,
         quotes,
         dashboardHabits,
-        roadmapItems,
+        studyTopics,
         projects,
         activeProjectId,
         pinnedProjectId,
@@ -395,7 +394,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     journalEntries,
     quotes,
     dashboardHabits,
-    roadmapItems,
+    studyTopics,
     projects,
     activeProjectId,
     pinnedProjectId,
@@ -476,40 +475,178 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     showToast('Task removed');
   }
 
-  function bumpRoadmap(id) {
-    setRoadmapItems(prev =>
-      prev.map(item => {
-        if (item.id === id) {
-          const nextPct = item.pct >= 100 ? 0 : Math.min(100, item.pct + 10);
-          const nextStatus = nextPct === 100 ? 'Shipped' : nextPct >= 80 ? 'On Track' : 'In Progress';
-          showToast(`${item.label}: ${nextPct}%`);
-          return { ...item, pct: nextPct, status: nextStatus };
-        }
-        return item;
+  function getTodayDateKey() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function handleAddStudyTopic(e) {
+    if (e) e.preventDefault();
+    const name = newStudyTopicName.trim();
+    if (!name) return;
+    if (studyTopics.some(t => t.name.toLowerCase() === name.toLowerCase())) {
+      showToast(`"${name}" is already in Study Progress`);
+      return;
+    }
+    setStudyTopics(prev => [{ id: `st-${Date.now()}`, name, logs: [] }, ...prev]);
+    setNewStudyTopicName('');
+    showToast(`Added "${name}" to Study Progress`);
+  }
+
+  function logStudyPoints(topicId, points) {
+    const todayKey = getTodayDateKey();
+    const score = Math.max(1, Math.min(10, Number(points)));
+    setStudyTopics(prev =>
+      prev.map(topic => {
+        if (topic.id !== topicId) return topic;
+        const logs = Array.isArray(topic.logs) ? topic.logs : [];
+        const existingIdx = logs.findIndex(l => l.date === todayKey);
+        const nextLogs =
+          existingIdx >= 0
+            ? logs.map((l, idx) => (idx === existingIdx ? { ...l, points: score } : l))
+            : [...logs, { date: todayKey, points: score }];
+        showToast(
+          existingIdx >= 0
+            ? `Updated ${topic.name} today: ${score}/10`
+            : `Logged +1 day for ${topic.name}: ${score}/10`
+        );
+        return { ...topic, logs: nextLogs };
       })
     );
   }
 
-  function handleAddRoadmapItem(e) {
-    if (e) e.preventDefault();
-    const label = newRoadmapLabel.trim();
-    if (!label) return;
-    const quarter = newRoadmapQuarter.trim() || 'Q1';
-    const item = {
-      id: `rm-${Date.now()}`,
-      label,
-      pct: 0,
-      quarter,
-      status: 'In Progress',
-    };
-    setRoadmapItems(prev => [item, ...prev]);
-    setNewRoadmapLabel('');
-    showToast(`Added milestone "${label}"`);
+  function removeStudyToday(topicId) {
+    const todayKey = getTodayDateKey();
+    setStudyTopics(prev =>
+      prev.map(topic => {
+        if (topic.id !== topicId) return topic;
+        const nextLogs = (topic.logs || []).filter(l => l.date !== todayKey);
+        showToast(`Cleared today's log for ${topic.name}`);
+        return { ...topic, logs: nextLogs };
+      })
+    );
   }
 
-  function deleteRoadmapItem(id) {
-    setRoadmapItems(prev => prev.filter(item => item.id !== id));
-    showToast('Milestone removed');
+  function deleteStudyTopic(topicId) {
+    setStudyTopics(prev => prev.filter(topic => topic.id !== topicId));
+    showToast('Study topic removed');
+  }
+
+  function renderStudyProgressCard() {
+    const todayKey = getTodayDateKey();
+    return (
+      <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
+        <div className="flex items-center justify-between gap-gutter-sm">
+          <div className="flex flex-col">
+            <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Study Progress</h2>
+            <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Rate today&apos;s session from 1 to 10</span>
+          </div>
+          <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">
+            {studyTopics.length} {studyTopics.length === 1 ? 'topic' : 'topics'}
+          </span>
+        </div>
+
+        <form onSubmit={handleAddStudyTopic} className="flex items-center gap-gutter-xs">
+          <input
+            type="text"
+            value={newStudyTopicName}
+            onChange={e => setNewStudyTopicName(e.target.value)}
+            placeholder="Add topic (e.g. React, SQL)..."
+            className="flex-1 min-w-0 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+          />
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1 px-gutter-md py-1.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm hover:shadow-sm transition-all shrink-0"
+          >
+            <span className="material-symbols-outlined text-[15px]">add</span>
+            <span data-design-text-token="label-sm">Add</span>
+          </button>
+        </form>
+
+        <div className="flex flex-col gap-gutter-sm">
+          {studyTopics.length === 0 ? (
+            <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant text-center py-gutter-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant rounded-md">
+              No study topics yet. Add one above and log your daily points (1–10).
+            </p>
+          ) : (
+            studyTopics.map(topic => {
+              const logs = Array.isArray(topic.logs) ? topic.logs : [];
+              const todayLog = logs.find(l => l.date === todayKey);
+              const totalDays = logs.length;
+              const totalPoints = logs.reduce((sum, l) => sum + (Number(l.points) || 0), 0);
+              const todayScore = todayLog ? Number(todayLog.points) : 0;
+              const avgScore = totalDays > 0 ? (totalPoints / totalDays).toFixed(1) : '0';
+
+              return (
+                <div key={topic.id} className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-gutter-xs">
+                  <div className="flex items-start justify-between gap-gutter-sm">
+                    <div className="flex flex-col min-w-0">
+                      <span className="font-headline text-title-sm text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-sm">{topic.name}</span>
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
+                        {totalDays} {totalDays === 1 ? 'day' : 'days'} • {totalPoints} pts • avg {avgScore}/10
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {todayLog && (
+                        <button
+                          type="button"
+                          onClick={() => removeStudyToday(topic.id)}
+                          title="Clear today's log"
+                          className="font-label text-label-sm px-2 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container tabular-nums"
+                        >
+                          Today {todayScore}/10
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`Delete ${topic.name}`}
+                        title="Remove topic"
+                        onClick={() => deleteStudyTopic(topic.id)}
+                        className="inline-flex items-center justify-center w-6 h-6 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">delete</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Today's 1-10 point intensity bar */}
+                  <div className="w-full h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill"
+                      style={{ width: `${todayScore * 10}%` }}
+                    ></div>
+                  </div>
+
+                  {/* 1 to 10 quick point selector */}
+                  <div className="grid grid-cols-10 gap-1 pt-0.5" role="group" aria-label={`Log study points for ${topic.name}`}>
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(pt => {
+                      const active = todayScore === pt;
+                      return (
+                        <button
+                          key={pt}
+                          type="button"
+                          onClick={() => logStudyPoints(topic.id, pt)}
+                          className={`h-7 rounded text-[12px] font-label tabular-nums transition-all ${
+                            active
+                              ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-semibold shadow-sm'
+                              : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-dark-primary hover:text-light-primary dark:hover:text-dark-primary'
+                          }`}
+                        >
+                          {pt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </section>
+    );
   }
 
   function toggleHabit(id) {
@@ -2104,6 +2241,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   </span>
                 </div>
               </section>
+
+              {renderStudyProgressCard()}
             </div>
           </div>
             </>
@@ -2415,7 +2554,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       <div className="flex items-center gap-gutter-sm">
                         <span className="inline-flex items-center gap-1.5 px-gutter-sm py-0.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm" data-design-text-token="label-sm">
                           <span className="w-2 h-2 rounded-full bg-light-on-primary dark:bg-dark-on-primary anim-pulse-dot"></span>
-                          EXECUTION &amp; ROADMAP
+                          EXECUTION &amp; STUDY PROGRESS
                         </span>
                         <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
                           {inProgressCount} in progress • {todoCount} queued
@@ -2423,7 +2562,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       </div>
                       <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="display-lg">Tasks &amp; Work</h1>
                       <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">
-                        Prioritize deep work, move tasks across stages, and step your 90-day milestones forward.
+                        Prioritize deep work, move tasks across stages, and log your daily study progress (1–10 points).
                       </p>
                     </div>
 
@@ -2704,80 +2843,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     )}
                   </section>
 
-                  {/* Interactive 90-Day Roadmap & Tag Breakdown */}
+                  {/* Study Progress & Tag Breakdown */}
                   <div className={`${taskViewMode === 'board' ? 'lg:col-span-12 grid grid-cols-1 md:grid-cols-2 gap-gutter-lg' : 'lg:col-span-5 flex flex-col gap-gutter-lg'}`}>
-                    <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
-                      <div className="flex items-center justify-between gap-gutter-sm">
-                        <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">90-Day Roadmap</h2>
-                        <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">Tap +10% to update</span>
-                      </div>
-
-                      <form onSubmit={handleAddRoadmapItem} className="flex flex-wrap items-center gap-gutter-xs">
-                        <input
-                          type="text"
-                          value={newRoadmapLabel}
-                          onChange={e => setNewRoadmapLabel(e.target.value)}
-                          placeholder="Add a 90-day milestone..."
-                          className="flex-1 min-w-[160px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
-                        />
-                        <input
-                          type="text"
-                          value={newRoadmapQuarter}
-                          onChange={e => setNewRoadmapQuarter(e.target.value)}
-                          placeholder="Q1"
-                          aria-label="Quarter or phase"
-                          className="w-20 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface text-center focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
-                        />
-                        <button
-                          type="submit"
-                          className="inline-flex items-center gap-1 px-gutter-md py-1.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm hover:shadow-sm transition-all shrink-0"
-                        >
-                          <span className="material-symbols-outlined text-[15px]">add</span>
-                          <span data-design-text-token="label-sm">Add</span>
-                        </button>
-                      </form>
-
-                      <div className="flex flex-col gap-gutter-sm">
-                        {roadmapItems.length === 0 ? (
-                          <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant text-center py-gutter-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant rounded-md">
-                            No milestones yet. Add your first 90-day goal above.
-                          </p>
-                        ) : (
-                          roadmapItems.map(goal => (
-                            <div key={goal.id} className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-gutter-xs">
-                              <div className="flex items-center justify-between gap-gutter-sm">
-                                <span className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface min-w-0 break-words" data-design-text-token="body-md">{goal.label}</span>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => bumpRoadmap(goal.id)}
-                                    className="px-gutter-sm py-0.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm tabular-nums shrink-0"
-                                  >
-                                    <span data-design-text-token="label-sm">{goal.pct === 100 ? 'Reset' : '+10%'}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Delete ${goal.label}`}
-                                    title="Remove milestone"
-                                    onClick={() => deleteRoadmapItem(goal.id)}
-                                    className="inline-flex items-center justify-center w-6 h-6 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 transition-colors"
-                                  >
-                                    <span className="material-symbols-outlined text-[15px]">delete</span>
-                                  </button>
-                                </div>
-                              </div>
-                              <div className="flex items-center justify-between gap-gutter-sm">
-                                <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{goal.quarter} • {goal.status}</span>
-                                <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">{goal.pct}%</span>
-                              </div>
-                              <div className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
-                                <div className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill" style={{ width: `${goal.pct}%` }}></div>
-                              </div>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </section>
+                    {renderStudyProgressCard()}
 
                     <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
                       <div className="flex items-center justify-between gap-gutter-sm">
