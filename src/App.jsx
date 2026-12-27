@@ -471,7 +471,17 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   }
 
   function deleteTask(id) {
+    const target = tasks.find(t => t.id === id);
+    const linkedBlockId = `b-${id}`;
     setTasks(prev => prev.filter(t => t.id !== id));
+    setTimeline(prev =>
+      prev.filter(b => {
+        if (b.id === linkedBlockId || b.taskId === id) return false;
+        if (target && b.title === target.title && target.scheduledLane && b.lane === target.scheduledLane) return false;
+        return true;
+      })
+    );
+    setSelectedBlockId(prev => (prev === linkedBlockId ? null : prev));
     showToast('Task removed');
   }
 
@@ -795,6 +805,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
       ...prev,
       {
         id: `b-${Date.now()}`,
+        taskId: task.id,
         day: timelineDay,
         lane,
         title: task.title,
@@ -1736,7 +1747,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                               )}
                               <div className="flex flex-col">
                                 <span className="font-label text-label-md" data-design-text-token="label-md">{block.title}</span>
-                                <span className="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">{block.start} • {block.duration}</span>
                               </div>
                             </button>
                           );
@@ -1983,11 +1993,22 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                               {task.title}
                             </span>
                           </label>
-                          {task.time && (
-                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0" data-design-text-token="label-sm">
-                              {task.time}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {task.time && (
+                              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0" data-design-text-token="label-sm">
+                                {task.time}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`Delete ${task.title}`}
+                              title="Remove task"
+                              onClick={() => deleteTask(task.id)}
+                              className="inline-flex items-center justify-center w-6 h-6 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">delete</span>
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
