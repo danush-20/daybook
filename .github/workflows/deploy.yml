@@ -69,5 +69,5 @@ jobs:
           tar --exclude=node_modules --exclude=dist --exclude=server/data --exclude=.git -czf /tmp/daybook.tar.gz .
           scp "${SCP_ARGS[@]}" /tmp/daybook.tar.gz "$SSH_USER@$SSH_HOST:/data/daybook.tar.gz"
           ssh "${SSH_ARGS[@]}" "$SSH_USER@$SSH_HOST" \
-            "mkdir -p /data/daybook && tar -xzf /data/daybook.tar.gz -C /data/daybook && rm -f /data/daybook.tar.gz && cd /data/daybook && docker compose up -d --build && curl -fsS http://127.0.0.1:3001/api/health"
+            "mkdir -p /data/daybook && tar -xzf /data/daybook.tar.gz -C /data/daybook && rm -f /data/daybook.tar.gz && cd /data/daybook && docker compose up -d --build && for i in \$(seq 1 15); do curl -fsS http://127.0.0.1:3001/api/health && exit 0; sleep 1; done; docker logs --tail 20 daybook-planner; exit 1"
           rm -f ~/.ssh/deploy_key /tmp/daybook.tar.gz
