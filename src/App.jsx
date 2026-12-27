@@ -291,6 +291,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [studyTopics, setStudyTopics] = useState(() => (Array.isArray(s.studyTopics) ? s.studyTopics : []));
   const [newStudyTopicName, setNewStudyTopicName] = useState('');
   const [openStudyPickerId, setOpenStudyPickerId] = useState(null);
+  const [openPriorityStudyId, setOpenPriorityStudyId] = useState(null);
   const [projects, setProjects] = useState(() => (Array.isArray(s.projects) ? s.projects : INITIAL_PROJECTS));
   const [activeProjectId, setActiveProjectId] = useState(() => s.activeProjectId ?? null);
   const [pinnedProjectId, setPinnedProjectId] = useState(() => s.pinnedProjectId ?? null);
@@ -443,10 +444,11 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
   const timeString = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
   const todayDateKey = getTodayDateKey();
-  const completedTasks = tasks.filter(t => t.done).length;
+  const dailyTasks = tasks.filter(t => t.tag !== 'Open Source');
+  const completedTasks = dailyTasks.filter(t => t.done).length;
   const completedHabits = habits.filter(h => h.done).length;
   const completedStudyCount = studyTopics.filter(st => (st.logs || []).some(l => l.date === todayDateKey)).length;
-  const totalItems = tasks.length + habits.length + studyTopics.length;
+  const totalItems = dailyTasks.length + habits.length + studyTopics.length;
   const completedTotal = completedTasks + completedHabits + completedStudyCount;
   const dailyPercent = Math.round((completedTotal / Math.max(totalItems, 1)) * 100);
   const activeBook = books.find(b => b.id === selectedBookId) || books.find(b => b.status === 'reading') || books[0] || null;
@@ -572,9 +574,155 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     if (target) showToast(`Cleared today's log for ${target.name}`);
   }
 
+  function isStudyScheduledForToday(topic, weekday = now.getDay()) {
+    const mode = topic.repeatMode || (topic.repeatDaily ? 'daily' : 'none');
+    if (mode === 'daily') return true;
+    if (mode === 'custom') return Array.isArray(topic.repeatDays) && topic.repeatDays.includes(weekday);
+    return false;
+  }
+
+  // Ensure topics set to repeat daily or custom (matching today's weekday) appear fresh in Today's priorities
+  useEffect(() => {
+    const todayWeekday = now.getDay();
+    const scheduledTopics = studyTopics.filter(st => isStudyScheduledForToday(st, todayWeekday));
+    if (!scheduledTopics.length) return;
+    setTasks(prev => {
+      let changed = false;
+      const next = prev.map(t => {
+        if (!t.studyTopicId) return t;
+        const topic = scheduledTopics.find(st => st.id === t.studyTopicId);
+        if (!topic) return t;
+        const mode = topic.repeatMode || (topic.repeatDaily ? 'daily' : 'none');
+        if (t.lastResetDate !== todayDateKey) {
+          const doneToday = (topic.logs || []).some(l => l.date === todayDateKey);
+          changed = true;
+          return {
+            ...t,
+            repeatDaily: mode === 'daily',
+            repeatMode: mode,
+            lastResetDate: todayDateKey,
+            done: doneToday,
+            status: doneToday ? 'done' : 'todo',
+          };
+        }
+        return t;
+      });
+      const toAdd = [];
+      for (const topic of scheduledTopics) {
+        const exists = next.some(t => t.studyTopicId === topic.id);
+        if (!exists) {
+          const mode = topic.repeatMode || (topic.repeatDaily ? 'daily' : 'none');
+          const doneToday = (topic.logs || []).some(l => l.date === todayDateKey);
+          changed = true;
+          toAdd.push({
+            id: `st-task-${topic.id}`,
+            studyTopicId: topic.id,
+            title: `Study: ${topic.name}`,
+            tag: 'Study',
+            time: '',
+            duration: '45m',
+            priority: 'High',
+            repeatDaily: mode === 'daily',
+            repeatMode: mode,
+            lastResetDate: todayDateKey,
+            status: doneToday ? 'done' : 'todo',
+            done: doneToday,
+          });
+        }
+      }
+      return changed ? [...toAdd, ...next] : prev;
+    });
+  }, [todayDateKey, studyTopics]);
+
+  function setStudyRepeatMode(topic, nextMode) {
+    const currentMode = topic.repeatMode || (topic.repeatDaily ? 'daily' : 'none');
+    const finalMode = currentMode === nextMode ? 'none' : nextMode;
+    const defaultDays = Array.isArray(topic.repeatDays) && topic.repeatDays.length
+      ? topic.repeatDays
+      : [now.getDay()];
+
+    setStudyTopics(prev =>
+      prev.map(st =>
+        st.id === topic.id
+          ? {
+              ...st,
+              repeatMode: finalMode,
+              repeatDaily: finalMode === 'daily',
+              repeatDays: finalMode === 'custom' ? defaultDays : st.repeatDays || [],
+            }
+          : st
+      )
+    );
+
+    if (finalMode === 'daily') {
+      const doneToday = (topic.logs || []).some(l => l.date === todayDateKey);
+      setTasks(prev => {
+        const existing = prev.find(t => t.studyTopicId === topic.id);
+        if (existing) {
+          return prev.map(t =>
+            t.studyTopicId === topic.id
+              ? { ...t, repeatDaily: true, repeatMode: 'daily', lastResetDate: todayDateKey }
+              : t
+          );
+        }
+        return [
+          {
+            id: `st-task-${topic.id}`,
+            studyTopicId: topic.id,
+            title: `Study: ${topic.name}`,
+            tag: 'Study',
+            time: '',
+            duration: '45m',
+            priority: 'High',
+            repeatDaily: true,
+            repeatMode: 'daily',
+            lastResetDate: todayDateKey,
+            status: doneToday ? 'done' : 'todo',
+            done: doneToday,
+          },
+          ...prev,
+        ];
+      });
+      showToast(`"${topic.name}" will repeat daily in Today's priorities`);
+    } else if (finalMode === 'custom') {
+      showToast(`Choose which days "${topic.name}" should repeat`);
+    } else {
+      setTasks(prev =>
+        prev.map(t =>
+          t.studyTopicId === topic.id ? { ...t, repeatDaily: false, repeatMode: 'none' } : t
+        )
+      );
+      showToast(`Turned off repeat for "${topic.name}"`);
+    }
+  }
+
+  function toggleStudyRepeatDay(topic, dayNum) {
+    const currentDays = Array.isArray(topic.repeatDays) ? topic.repeatDays : [];
+    const exists = currentDays.includes(dayNum);
+    const nextDays = exists
+      ? currentDays.filter(d => d !== dayNum)
+      : [...currentDays, dayNum].sort((a, b) => a - b);
+    setStudyTopics(prev =>
+      prev.map(st =>
+        st.id === topic.id
+          ? { ...st, repeatMode: 'custom', repeatDaily: false, repeatDays: nextDays }
+          : st
+      )
+    );
+  }
+
+  function toggleStudyRepeatDaily(topic) {
+    setStudyRepeatMode(topic, 'daily');
+  }
+
   function toggleStudyInPriorities(topic) {
     const existing = tasks.find(t => t.studyTopicId === topic.id);
     if (existing) {
+      if (topic.repeatDaily) {
+        setStudyTopics(prev =>
+          prev.map(st => (st.id === topic.id ? { ...st, repeatDaily: false } : st))
+        );
+      }
       deleteTask(existing.id);
       return;
     }
@@ -590,6 +738,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
         time: '',
         duration: '45m',
         priority: 'High',
+        repeatDaily: false,
+        lastResetDate: todayKey,
         status: doneToday ? 'done' : 'todo',
         done: doneToday,
       },
@@ -809,6 +959,32 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
                     <button
                       type="button"
+                      onClick={() => setStudyRepeatMode(topic, 'daily')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-label text-label-sm border transition-colors ${
+                        (topic.repeatMode === 'daily' || (!topic.repeatMode && topic.repeatDaily))
+                          ? 'bg-light-success-container text-light-on-success-container border-light-success/40 dark:bg-dark-success-container dark:text-dark-on-success-container dark:border-dark-success/40'
+                          : 'bg-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant/70 dark:border-dark-outline-variant/70 hover:border-light-primary dark:hover:border-dark-primary hover:text-light-primary dark:hover:text-dark-primary'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[13px]">repeat</span>
+                      <span>{(topic.repeatMode === 'daily' || (!topic.repeatMode && topic.repeatDaily)) ? 'Daily on' : 'Repeat daily'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setStudyRepeatMode(topic, 'custom')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-label text-label-sm border transition-colors ${
+                        topic.repeatMode === 'custom'
+                          ? 'bg-light-surface-variant text-light-primary border-light-primary/40 dark:bg-dark-surface-variant dark:text-dark-primary dark:border-dark-primary/40'
+                          : 'bg-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant/70 dark:border-dark-outline-variant/70 hover:border-light-primary dark:hover:border-dark-primary hover:text-light-primary dark:hover:text-dark-primary'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[13px]">date_range</span>
+                      <span>Custom</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => addStudyToYourDay(topic, 'Afternoon')}
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-label text-label-sm border transition-colors ${
                         inYourDay
@@ -822,6 +998,40 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       <span>{inYourDay ? `In ${timelineDay}` : 'Add to Your day'}</span>
                     </button>
                   </div>
+
+                  {/* Custom repeat day selector */}
+                  {topic.repeatMode === 'custom' && (
+                    <div className="flex flex-wrap items-center gap-1 pt-1 anim-enter">
+                      <span className="font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-1">
+                        Days:
+                      </span>
+                      {[
+                        { num: 1, label: 'M' },
+                        { num: 2, label: 'T' },
+                        { num: 3, label: 'W' },
+                        { num: 4, label: 'T' },
+                        { num: 5, label: 'F' },
+                        { num: 6, label: 'S' },
+                        { num: 0, label: 'S' },
+                      ].map(d => {
+                        const active = Array.isArray(topic.repeatDays) && topic.repeatDays.includes(d.num);
+                        return (
+                          <button
+                            key={d.num}
+                            type="button"
+                            onClick={() => toggleStudyRepeatDay(topic, d.num)}
+                            className={`w-7 h-7 rounded-full font-label text-[11px] transition-all ${
+                              active
+                                ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                                : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-dark-primary'
+                            }`}
+                          >
+                            {d.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </article>
               );
             })
@@ -1997,8 +2207,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             {/* Left Column: Adaptive Today's Priorities */}
             <div className="lg:col-span-7 flex flex-col gap-gutter-lg">
               {(() => {
-                const todayTasks = tasks.filter(t => !t.carryoverFrom);
-                const stillOpenTasks = tasks.filter(t => Boolean(t.carryoverFrom));
+                const todayTasks = tasks.filter(t => !t.carryoverFrom && t.tag !== 'Open Source');
+                const stillOpenTasks = tasks.filter(t => Boolean(t.carryoverFrom) && t.tag !== 'Open Source');
                 const doneTasks = todayTasks.filter(t => t.done);
                 const pendingTasks = todayTasks.filter(t => !t.done);
                 const totalToday = todayTasks.length;
@@ -2154,11 +2364,18 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
                     {/* Active Today List (Completed + Energy-capped Pending) */}
                     <div className="flex flex-col divide-y divide-light-outline-variant/50 dark:divide-dark-outline-variant/50">
-                      {visibleToday.map(task => (
+                      {visibleToday.map(task => {
+                        const linkedTopic = task.studyTopicId ? studyTopics.find(st => st.id === task.studyTopicId) : null;
+                        const todayTopicLog = linkedTopic ? (linkedTopic.logs || []).find(l => l.date === todayDateKey) : null;
+                        const todayTopicScore = todayTopicLog ? Number(todayTopicLog.points) : 0;
+                        const isPriorityPickerOpen = linkedTopic && openPriorityStudyId === linkedTopic.id;
+
+                        return (
                         <div
                           key={task.id}
-                          className="group flex items-center justify-between gap-gutter-sm py-gutter-sm transition-all duration-state-change"
+                          className="group flex flex-col gap-gutter-xs py-gutter-sm transition-all duration-state-change"
                         >
+                          <div className="flex items-center justify-between gap-gutter-sm">
                           <label
                             data-component-id="checkbox-standard"
                             data-component-type="checkbox"
@@ -2177,7 +2394,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                               className="w-5 h-5 rounded-full border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary focus:ring-light-primary bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shrink-0"
                             />
                             <span
-                              className={`font-body text-body-md transition-colors duration-state-change ${
+                              className={`font-body text-body-md transition-colors duration-state-change truncate ${
                                 task.done
                                   ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant'
                                   : 'text-light-on-surface dark:text-dark-on-surface'
@@ -2186,8 +2403,30 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             >
                               {task.title}
                             </span>
+                            {(task.repeatDaily || task.repeatMode === 'custom') && (
+                              <span
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-label text-[10px] shrink-0"
+                                title={task.repeatMode === 'custom' ? 'Repeats on custom days' : 'Repeats daily'}
+                              >
+                                <span className="material-symbols-outlined text-[11px]">repeat</span>
+                                {task.repeatMode === 'custom' ? 'Custom' : 'Daily'}
+                              </span>
+                            )}
                           </label>
                           <div className="flex items-center gap-1.5 shrink-0">
+                            {linkedTopic && (
+                              <button
+                                type="button"
+                                onClick={() => setOpenPriorityStudyId(prev => (prev === linkedTopic.id ? null : linkedTopic.id))}
+                                className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full font-label text-label-sm tabular-nums transition-all ${
+                                  todayTopicLog
+                                    ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
+                                    : 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary hover:opacity-90'
+                                }`}
+                              >
+                                <span>{todayTopicLog ? `${todayTopicScore}/10` : '+1'}</span>
+                              </button>
+                            )}
                             {task.time && (
                               <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0" data-design-text-token="label-sm">
                                 {task.time}
@@ -2203,8 +2442,51 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                               <span className="material-symbols-outlined text-[15px]">delete</span>
                             </button>
                           </div>
+                          </div>
+
+                          {/* Study-only inline 1–10 points picker inside Today's priorities */}
+                          {isPriorityPickerOpen && (
+                            <div className="ml-7 p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-xs anim-enter">
+                              <div className="flex items-center justify-between gap-gutter-xs">
+                                <span className="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface">
+                                  How much did you study today?
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setOpenPriorityStudyId(null)}
+                                  className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary"
+                                >
+                                  Done
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-5 sm:grid-cols-10 gap-1" role="group" aria-label={`Rate study session for ${linkedTopic.name}`}>
+                                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(pt => {
+                                  const active = todayTopicScore === pt;
+                                  return (
+                                    <button
+                                      key={pt}
+                                      type="button"
+                                      onClick={() => logStudyPoints(linkedTopic.id, pt)}
+                                      title={active ? 'Tap again to remove feedback' : `Log ${pt}/10`}
+                                      className={`h-8 rounded-md text-[12px] font-label tabular-nums transition-all ${
+                                        active
+                                          ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm ring-1 ring-light-primary/40'
+                                          : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary'
+                                      }`}
+                                    >
+                                      {pt}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <span className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                {todayTopicLog ? 'Tap the selected number again to remove today’s feedback.' : 'Pick 1 (a little) to 10 (deep session).'}
+                              </span>
+                            </div>
+                          )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     {/* Deferred Pending Tasks Toggle */}
@@ -2684,9 +2966,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     )}
                   </div>
 
-                  <div className="flex flex-col gap-gutter-xs pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant">
-                    <div className="flex items-center gap-gutter-xs">
-                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Color:</span>
+                  <div className="flex flex-col gap-3 pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant">
+                    <div className="flex items-center gap-3 py-1">
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mr-1" data-design-text-token="label-sm">Color:</span>
                       {[
                         { id: 'primary', cls: 'bg-light-primary dark:bg-dark-primary' },
                         { id: 'secondary', cls: 'bg-light-secondary dark:bg-dark-secondary' },
@@ -2698,7 +2980,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           type="button"
                           aria-label={`Select ${t.id} color`}
                           onClick={() => setNewEventTone(t.id)}
-                          className={`w-5 h-5 rounded-full ${t.cls} transition-transform ${newEventTone === t.id ? 'ring-2 ring-offset-2 ring-light-on-surface dark:ring-dark-on-surface scale-110' : ''}`}
+                          className={`w-5 h-5 rounded-full ${t.cls} transition-transform ${newEventTone === t.id ? 'ring-2 ring-offset-2 ring-light-on-surface dark:ring-dark-on-surface' : ''}`}
                         />
                       ))}
                     </div>
@@ -2742,9 +3024,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
           {/* TASKS & WORK VIEW */}
           {activeNav === 'tasks' && (() => {
-            const taskTags = ['All', 'Deep work', 'Work', 'Planning', 'Inbox'];
+            const taskTags = ['All', 'Deep work', 'Work', 'Planning', 'Inbox', 'Open Source'];
             const filteredTasks = tasks.filter(t => {
-              const tagOk = taskFilterTag === 'All' || t.tag === taskFilterTag;
+              const tagOk = taskFilterTag === 'All' ? t.tag !== 'Open Source' : t.tag === taskFilterTag;
               const doneOk = !hideCompletedTasks || !t.done;
               return tagOk && doneOk;
             });
@@ -2850,6 +3132,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         <option value="Deep work">Deep work</option>
                         <option value="Planning">Planning</option>
                         <option value="Inbox">Inbox</option>
+                        <option value="Open Source">Open Source</option>
                       </select>
                       <select
                         aria-label="Task priority"
@@ -2936,6 +3219,10 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           filteredTasks.map(task => {
                             const status = task.status || (task.done ? 'done' : 'todo');
                             const priority = task.priority || 'Medium';
+                            const linkedTopic = task.studyTopicId ? studyTopics.find(st => st.id === task.studyTopicId) : null;
+                            const todayTopicLog = linkedTopic ? (linkedTopic.logs || []).find(l => l.date === todayDateKey) : null;
+                            const todayTopicScore = todayTopicLog ? Number(todayTopicLog.points) : 0;
+                            const isTaskPickerOpen = linkedTopic && openPriorityStudyId === linkedTopic.id;
                             const priorityClass =
                               priority === 'High'
                                 ? 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container'
@@ -2943,7 +3230,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                                 ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
                                 : 'bg-light-surface-variant text-light-on-surface-variant dark:bg-dark-surface-variant dark:text-dark-on-surface-variant';
                             return (
-                              <div key={task.id} className="group flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary transition-all">
+                              <div key={task.id} className="group flex flex-col gap-gutter-xs p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary transition-all">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
                                 <label className="flex items-start sm:items-center gap-gutter-sm min-w-0 cursor-pointer flex-1">
                                   <input
                                     type="checkbox"
@@ -2958,14 +3246,33 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                                     <div className="flex flex-wrap items-center gap-gutter-xs">
                                       <span className={`font-label text-label-sm px-gutter-sm py-0.5 rounded-full ${priorityClass}`} data-design-text-token="label-sm">{priority}</span>
                                       <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{task.tag}</span>
+                                      {(task.repeatDaily || task.repeatMode === 'custom') && (
+                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-label text-[10px]">
+                                          <span className="material-symbols-outlined text-[11px]">repeat</span>
+                                          {task.repeatMode === 'custom' ? 'Custom' : 'Daily'}
+                                        </span>
+                                      )}
                                       <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
-                                        {task.time} • {task.duration || '45m'}
+                                        {task.time ? `${task.time} • ` : ''}{task.duration || '45m'}
                                       </span>
                                     </div>
                                   </div>
                                 </label>
 
                                 <div className="flex items-center gap-gutter-xs shrink-0 self-end sm:self-center">
+                                  {linkedTopic && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setOpenPriorityStudyId(prev => (prev === linkedTopic.id ? null : linkedTopic.id))}
+                                      className={`inline-flex items-center gap-0.5 px-gutter-sm py-1 rounded-full font-label text-label-sm tabular-nums transition-all ${
+                                        todayTopicLog
+                                          ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
+                                          : 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary hover:opacity-90'
+                                      }`}
+                                    >
+                                      <span>{todayTopicLog ? `${todayTopicScore}/10` : '+1'}</span>
+                                    </button>
+                                  )}
                                   {task.scheduledLane ? (
                                     <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container" data-design-text-token="label-sm">
                                       {timelineDay} • {task.scheduledLane}
@@ -2998,6 +3305,47 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                                     <span className="material-symbols-outlined text-[16px]">delete</span>
                                   </button>
                                 </div>
+                                </div>
+
+                                {isTaskPickerOpen && (
+                                  <div className="sm:ml-7 p-gutter-sm rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-xs anim-enter">
+                                    <div className="flex items-center justify-between gap-gutter-xs">
+                                      <span className="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface">
+                                        How much did you study today?
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setOpenPriorityStudyId(null)}
+                                        className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary"
+                                      >
+                                        Done
+                                      </button>
+                                    </div>
+                                    <div className="grid grid-cols-5 sm:grid-cols-10 gap-1" role="group" aria-label={`Rate study session for ${linkedTopic.name}`}>
+                                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(pt => {
+                                        const active = todayTopicScore === pt;
+                                        return (
+                                          <button
+                                            key={pt}
+                                            type="button"
+                                            onClick={() => logStudyPoints(linkedTopic.id, pt)}
+                                            title={active ? 'Tap again to remove feedback' : `Log ${pt}/10`}
+                                            className={`h-8 rounded-md text-[12px] font-label tabular-nums transition-all ${
+                                              active
+                                                ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm ring-1 ring-light-primary/40'
+                                                : 'bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary'
+                                            }`}
+                                          >
+                                            {pt}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                    <span className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                      {todayTopicLog ? 'Tap the selected number again to remove today’s feedback.' : 'Pick 1 (a little) to 10 (deep session).'}
+                                    </span>
+                                  </div>
+                                )}
                               </div>
                             );
                           })
@@ -3066,7 +3414,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">By category</span>
                       </div>
                       <div className="flex flex-col gap-gutter-sm">
-                        {['Deep work', 'Work', 'Planning', 'Inbox'].map(cat => {
+                        {['Deep work', 'Work', 'Planning', 'Inbox', 'Open Source'].map(cat => {
                           const count = tasks.filter(t => t.tag === cat).length;
                           const pct = Math.round((count / Math.max(tasks.length, 1)) * 100);
                           return (
@@ -3083,6 +3431,56 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         })}
                       </div>
                     </section>
+
+                    {/* Open Source Alternatives — Tasks & Work only (hidden from Dashboard) */}
+                    {(() => {
+                      const ossItems = tasks.filter(t => t.tag === 'Open Source');
+                      return (
+                        <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                          <div className="flex items-center justify-between gap-gutter-sm">
+                            <div className="flex flex-col min-w-0">
+                              <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Open Source Alternatives</h2>
+                              <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Saved to check out later • hidden from Dashboard</span>
+                            </div>
+                            <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary tabular-nums shrink-0" data-design-text-token="label-sm">
+                              {ossItems.length}
+                            </span>
+                          </div>
+                          {ossItems.length === 0 ? (
+                            <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant text-center py-gutter-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant rounded-md">
+                              Add an item above with the &ldquo;Open Source&rdquo; tag to save it here.
+                            </p>
+                          ) : (
+                            <div className="flex flex-col divide-y divide-light-outline-variant/50 dark:divide-dark-outline-variant/50">
+                              {ossItems.map(item => (
+                                <div key={item.id} className="flex items-center justify-between gap-gutter-sm py-gutter-xs">
+                                  <label className="flex items-center gap-gutter-sm min-w-0 flex-1 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={item.done}
+                                      onChange={() => toggleTask(item.id)}
+                                      className="w-4 h-4 rounded-full border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary focus:ring-light-primary bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shrink-0"
+                                    />
+                                    <span className={`font-body text-body-sm truncate ${item.done ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant' : 'text-light-on-surface dark:text-dark-on-surface'}`}>
+                                      {item.title}
+                                    </span>
+                                  </label>
+                                  <button
+                                    type="button"
+                                    aria-label={`Delete ${item.title}`}
+                                    title="Remove"
+                                    onClick={() => deleteTask(item.id)}
+                                    className="inline-flex items-center justify-center w-6 h-6 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 transition-colors shrink-0"
+                                  >
+                                    <span className="material-symbols-outlined text-[15px]">delete</span>
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
