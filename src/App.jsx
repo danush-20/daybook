@@ -2058,9 +2058,11 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             })()}
           </section>
 
-          {/* INTERACTIVE "YOUR DAY" SWIMLANE TIMELINE + STUDY PROGRESS */}
+          {/* 2-COLUMN WORKSPACE: YOUR DAY + TODAY'S PRIORITIES | STUDY PROGRESS + REFLECTION + HABITS */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
-          <section className="lg:col-span-7 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
+            {/* Left Column: Your Day + Adaptive Today's Priorities */}
+            <div className="contents lg:col-span-7 lg:flex lg:flex-col lg:gap-gutter-lg">
+          <section className="order-1 lg:order-none p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
             <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
               <div className="flex flex-col gap-gutter-xs">
                 <div className="flex flex-wrap items-center gap-gutter-sm">
@@ -2197,15 +2199,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               );
             })()}
           </section>
-          <div className="lg:col-span-5">
-            {renderStudyProgressCard()}
-          </div>
-          </div>
 
-          {/* 2-COLUMN WORKSPACE: ADAPTIVE TODAY'S PRIORITIES + WEEKLY MOMENTUM & HABITS */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
-            {/* Left Column: Adaptive Today's Priorities */}
-            <div className="lg:col-span-7 flex flex-col gap-gutter-lg">
+            {/* Adaptive Today's Priorities */}
+            <div className="order-3 lg:order-none flex flex-col gap-gutter-lg">
               {(() => {
                 const todayTasks = tasks.filter(t => !t.carryoverFrom && t.tag !== 'Open Source');
                 const stillOpenTasks = tasks.filter(t => Boolean(t.carryoverFrom) && t.tag !== 'Open Source');
@@ -2575,9 +2571,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 );
               })()}
             </div>
+            </div>
 
-            {/* Right Column: Quick Reflection & Mood + Habits */}
-            <div className="lg:col-span-5 flex flex-col gap-gutter-lg">
+            {/* Right Column: Study Progress + Quick Reflection & Mood + Habits */}
+            <div className="contents lg:col-span-5 lg:flex lg:flex-col lg:gap-gutter-lg">
+              <div className="order-2 lg:order-none">
+                {renderStudyProgressCard()}
+              </div>
+              <div className="order-4 lg:order-none flex flex-col gap-gutter-lg">
               <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
                 <header className="flex items-center justify-between gap-gutter-sm">
                   <div className="flex flex-col">
@@ -2738,6 +2739,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   </span>
                 </div>
               </section>
+              </div>
             </div>
           </div>
             </>
