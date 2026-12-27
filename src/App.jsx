@@ -290,6 +290,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [newBlockLane, setNewBlockLane] = useState('Morning');
   const [studyTopics, setStudyTopics] = useState(() => (Array.isArray(s.studyTopics) ? s.studyTopics : []));
   const [newStudyTopicName, setNewStudyTopicName] = useState('');
+  const [openStudyPickerId, setOpenStudyPickerId] = useState(null);
   const [projects, setProjects] = useState(() => (Array.isArray(s.projects) ? s.projects : INITIAL_PROJECTS));
   const [activeProjectId, setActiveProjectId] = useState(() => s.activeProjectId ?? null);
   const [pinnedProjectId, setPinnedProjectId] = useState(() => s.pinnedProjectId ?? null);
@@ -431,11 +432,21 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     }, 2600);
   }
 
-  const timeString = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  function getTodayDateKey() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  const timeString = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
+  const todayDateKey = getTodayDateKey();
   const completedTasks = tasks.filter(t => t.done).length;
   const completedHabits = habits.filter(h => h.done).length;
-  const totalItems = tasks.length + habits.length;
-  const completedTotal = completedTasks + completedHabits;
+  const completedStudyCount = studyTopics.filter(st => (st.logs || []).some(l => l.date === todayDateKey)).length;
+  const totalItems = tasks.length + habits.length + studyTopics.length;
+  const completedTotal = completedTasks + completedHabits + completedStudyCount;
   const dailyPercent = Math.round((completedTotal / Math.max(totalItems, 1)) * 100);
   const activeBook = books.find(b => b.id === selectedBookId) || books.find(b => b.status === 'reading') || books[0] || null;
   const displayPagesRead = activeBook ? activeBook.currentPage : 0;
@@ -488,12 +499,13 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     showToast('Task removed');
   }
 
-  function getTodayDateKey() {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+  function syncStudyLinkedItems(topicId, isDone) {
+    setTasks(prev =>
+      prev.map(t => (t.studyTopicId === topicId ? { ...t, done: isDone, status: isDone ? 'done' : 'todo' } : t))
+    );
+    setTimeline(prev =>
+      prev.map(b => (b.studyTopicId === topicId ? { ...b, done: isDone } : b))
+    );
   }
 
   function handleAddStudyTopic(e) {
@@ -504,7 +516,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
       showToast(`"${name}" is already in Study Progress`);
       return;
     }
-    setStudyTopics(prev => [{ id: `st-${Date.now()}`, name, logs: [] }, ...prev]);
+    const newId = `st-${Date.now()}`;
+    setStudyTopics(prev => [{ id: newId, name, logs: [] }, ...prev]);
     setNewStudyTopicName('');
     showToast(`Added "${name}" to Study Progress`);
   }
@@ -512,78 +525,159 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   function logStudyPoints(topicId, points) {
     const todayKey = getTodayDateKey();
     const score = Math.max(1, Math.min(10, Number(points)));
+    const target = studyTopics.find(t => t.id === topicId);
+    if (!target) return;
+    const logs = Array.isArray(target.logs) ? target.logs : [];
+    const existing = logs.find(l => l.date === todayKey);
+
+    // Clicking the same feedback score again removes today's feedback
+    if (existing && Number(existing.points) === score) {
+      setStudyTopics(prev =>
+        prev.map(t =>
+          t.id === topicId ? { ...t, logs: (t.logs || []).filter(l => l.date !== todayKey) } : t
+        )
+      );
+      syncStudyLinkedItems(topicId, false);
+      showToast(`Removed today's ${score}/10 feedback for ${target.name}`);
+      return;
+    }
+
+    const nextLogs = existing
+      ? logs.map(l => (l.date === todayKey ? { ...l, points: score } : l))
+      : [...logs, { date: todayKey, points: score }];
+
     setStudyTopics(prev =>
-      prev.map(topic => {
-        if (topic.id !== topicId) return topic;
-        const logs = Array.isArray(topic.logs) ? topic.logs : [];
-        const existingIdx = logs.findIndex(l => l.date === todayKey);
-        const nextLogs =
-          existingIdx >= 0
-            ? logs.map((l, idx) => (idx === existingIdx ? { ...l, points: score } : l))
-            : [...logs, { date: todayKey, points: score }];
-        showToast(
-          existingIdx >= 0
-            ? `Updated ${topic.name} today: ${score}/10`
-            : `Logged +1 day for ${topic.name}: ${score}/10`
-        );
-        return { ...topic, logs: nextLogs };
-      })
+      prev.map(t => (t.id === topicId ? { ...t, logs: nextLogs } : t))
+    );
+    syncStudyLinkedItems(topicId, true);
+    showToast(
+      existing
+        ? `Updated ${target.name}: ${score}/10`
+        : `Logged +1 day for ${target.name}: ${score}/10`
     );
   }
 
   function removeStudyToday(topicId) {
     const todayKey = getTodayDateKey();
+    const target = studyTopics.find(t => t.id === topicId);
     setStudyTopics(prev =>
       prev.map(topic => {
         if (topic.id !== topicId) return topic;
         const nextLogs = (topic.logs || []).filter(l => l.date !== todayKey);
-        showToast(`Cleared today's log for ${topic.name}`);
         return { ...topic, logs: nextLogs };
       })
     );
+    syncStudyLinkedItems(topicId, false);
+    if (target) showToast(`Cleared today's log for ${target.name}`);
+  }
+
+  function toggleStudyInPriorities(topic) {
+    const existing = tasks.find(t => t.studyTopicId === topic.id);
+    if (existing) {
+      deleteTask(existing.id);
+      return;
+    }
+    const todayKey = getTodayDateKey();
+    const doneToday = (topic.logs || []).some(l => l.date === todayKey);
+    const newId = Date.now();
+    setTasks(prev => [
+      {
+        id: newId,
+        studyTopicId: topic.id,
+        title: `Study: ${topic.name}`,
+        tag: 'Study',
+        time: '',
+        duration: '45m',
+        priority: 'High',
+        status: doneToday ? 'done' : 'todo',
+        done: doneToday,
+      },
+      ...prev,
+    ]);
+    showToast(`Added "Study: ${topic.name}" to Today's priorities`);
+  }
+
+  function addStudyToYourDay(topic, lane = 'Afternoon') {
+    const existing = timeline.find(b => b.studyTopicId === topic.id && b.day === timelineDay);
+    if (existing) {
+      setTimeline(prev => prev.filter(b => !(b.studyTopicId === topic.id && b.day === timelineDay)));
+      showToast(`Removed "Study: ${topic.name}" from ${timelineDay}`);
+      return;
+    }
+    const todayKey = getTodayDateKey();
+    const doneToday = (topic.logs || []).some(l => l.date === todayKey);
+    const defaultStarts = { Morning: '09:30', Afternoon: '14:30', Evening: '19:30' };
+    setTimeline(prev => [
+      ...prev,
+      {
+        id: `b-st-${topic.id}-${timelineDay}`,
+        studyTopicId: topic.id,
+        day: timelineDay,
+        lane,
+        title: `Study: ${topic.name}`,
+        start: defaultStarts[lane] || '14:30',
+        duration: '45m',
+        tone: 'primary',
+        done: doneToday,
+      },
+    ]);
+    showToast(`Added "Study: ${topic.name}" to ${timelineDay} • ${lane}`);
   }
 
   function deleteStudyTopic(topicId) {
     setStudyTopics(prev => prev.filter(topic => topic.id !== topicId));
+    setTasks(prev => prev.filter(t => t.studyTopicId !== topicId));
+    setTimeline(prev => prev.filter(b => b.studyTopicId !== topicId));
+    if (openStudyPickerId === topicId) setOpenStudyPickerId(null);
     showToast('Study topic removed');
   }
 
   function renderStudyProgressCard() {
     const todayKey = getTodayDateKey();
+    const doneCount = studyTopics.filter(st => (st.logs || []).some(l => l.date === todayKey)).length;
+
     return (
       <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
-        <div className="flex items-center justify-between gap-gutter-sm">
-          <div className="flex flex-col">
-            <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Study Progress</h2>
-            <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Rate today&apos;s session from 1 to 10</span>
+        <header className="flex items-center justify-between gap-gutter-sm">
+          <div className="flex items-center gap-gutter-sm min-w-0">
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary shrink-0">
+              <span className="material-symbols-outlined text-[18px]">school</span>
+            </span>
+            <div className="flex flex-col min-w-0">
+              <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-lg">Study Progress</h2>
+              <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate" data-design-text-token="body-sm">Press +1 to log today&apos;s points</span>
+            </div>
           </div>
-          <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">
-            {studyTopics.length} {studyTopics.length === 1 ? 'topic' : 'topics'}
+          <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container tabular-nums shrink-0" data-design-text-token="label-sm">
+            {doneCount}/{studyTopics.length} today
           </span>
-        </div>
+        </header>
 
-        <form onSubmit={handleAddStudyTopic} className="flex items-center gap-gutter-xs">
+        <form onSubmit={handleAddStudyTopic} className="flex items-center gap-gutter-xs px-gutter-sm py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors">
+          <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">add</span>
           <input
             type="text"
             value={newStudyTopicName}
             onChange={e => setNewStudyTopicName(e.target.value)}
-            placeholder="Add topic (e.g. React, SQL)..."
-            className="flex-1 min-w-0 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+            placeholder="Add study topic (e.g. React, SQL)..."
+            className="flex-1 min-w-0 bg-transparent border-0 focus:outline-none focus:ring-0 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant py-1"
           />
           <button
             type="submit"
-            className="inline-flex items-center gap-1 px-gutter-md py-1.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm hover:shadow-sm transition-all shrink-0"
+            className="px-gutter-md py-1 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm hover:opacity-90 transition-opacity shrink-0"
           >
-            <span className="material-symbols-outlined text-[15px]">add</span>
-            <span data-design-text-token="label-sm">Add</span>
+            Add
           </button>
         </form>
 
         <div className="flex flex-col gap-gutter-sm">
           {studyTopics.length === 0 ? (
-            <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant text-center py-gutter-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant rounded-md">
-              No study topics yet. Add one above and log your daily points (1–10).
-            </p>
+            <div className="flex flex-col items-center justify-center gap-1 py-gutter-lg px-gutter-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant rounded-md text-center">
+              <span className="material-symbols-outlined text-[24px] text-light-on-surface-variant dark:text-dark-on-surface-variant opacity-60">auto_stories</span>
+              <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                No topics yet. Add one above to start tracking.
+              </span>
+            </div>
           ) : (
             studyTopics.map(topic => {
               const logs = Array.isArray(topic.logs) ? topic.logs : [];
@@ -592,68 +686,142 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               const totalPoints = logs.reduce((sum, l) => sum + (Number(l.points) || 0), 0);
               const todayScore = todayLog ? Number(todayLog.points) : 0;
               const avgScore = totalDays > 0 ? (totalPoints / totalDays).toFixed(1) : '0';
+              const isPickerOpen = openStudyPickerId === topic.id;
+              const inPriorities = tasks.some(t => t.studyTopicId === topic.id);
+              const inYourDay = timeline.some(b => b.studyTopicId === topic.id && b.day === timelineDay);
 
               return (
-                <div key={topic.id} className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-gutter-xs">
-                  <div className="flex items-start justify-between gap-gutter-sm">
+                <article
+                  key={topic.id}
+                  className={`p-gutter-md rounded-lg border transition-all flex flex-col gap-gutter-sm ${
+                    todayLog
+                      ? 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-primary/40 dark:border-dark-primary/40'
+                      : 'bg-light-surface-container-low/70 dark:bg-dark-surface-container border-light-outline-variant/70 dark:border-dark-outline-variant/70'
+                  }`}
+                >
+                  {/* Top row: Topic info + +1 / score pill + delete */}
+                  <div className="flex items-center justify-between gap-gutter-sm">
                     <div className="flex flex-col min-w-0">
-                      <span className="font-headline text-title-sm text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-sm">{topic.name}</span>
+                      <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-sm">
+                        {topic.name}
+                      </span>
                       <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
-                        {totalDays} {totalDays === 1 ? 'day' : 'days'} • {totalPoints} pts • avg {avgScore}/10
+                        {totalDays} {totalDays === 1 ? 'day' : 'days'} • {totalPoints} pts • avg {avgScore}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {todayLog && (
-                        <button
-                          type="button"
-                          onClick={() => removeStudyToday(topic.id)}
-                          title="Clear today's log"
-                          className="font-label text-label-sm px-2 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container tabular-nums"
-                        >
-                          Today {todayScore}/10
-                        </button>
-                      )}
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setOpenStudyPickerId(prev => (prev === topic.id ? null : topic.id))}
+                        className={`inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full font-label text-label-sm tabular-nums transition-all active:scale-95 ${
+                          todayLog
+                            ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
+                            : 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary hover:shadow-sm'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[14px]">
+                          {todayLog ? 'check_circle' : 'add'}
+                        </span>
+                        <span>{todayLog ? `${todayScore}/10` : '+1 day'}</span>
+                      </button>
+
                       <button
                         type="button"
                         aria-label={`Delete ${topic.name}`}
                         title="Remove topic"
                         onClick={() => deleteStudyTopic(topic.id)}
-                        className="inline-flex items-center justify-center w-6 h-6 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 transition-colors"
+                        className="inline-flex items-center justify-center w-7 h-7 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 transition-colors"
                       >
                         <span className="material-symbols-outlined text-[15px]">delete</span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Today's 1-10 point intensity bar */}
+                  {/* Progress bar */}
                   <div className="w-full h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill"
+                      className={`h-full rounded-full transition-all duration-progress-fill ${
+                        todayLog ? 'bg-light-success dark:bg-dark-success' : 'bg-light-primary dark:bg-dark-primary'
+                      }`}
                       style={{ width: `${todayScore * 10}%` }}
                     ></div>
                   </div>
 
-                  {/* 1 to 10 quick point selector */}
-                  <div className="grid grid-cols-10 gap-1 pt-0.5" role="group" aria-label={`Log study points for ${topic.name}`}>
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(pt => {
-                      const active = todayScore === pt;
-                      return (
+                  {/* Expanded 1–10 points prompt when +1 (or score pill) is clicked */}
+                  {isPickerOpen && (
+                    <div className="p-gutter-sm rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-xs anim-enter">
+                      <div className="flex items-center justify-between gap-gutter-xs">
+                        <span className="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface">
+                          How much did you study today?
+                        </span>
                         <button
-                          key={pt}
                           type="button"
-                          onClick={() => logStudyPoints(topic.id, pt)}
-                          className={`h-7 rounded text-[12px] font-label tabular-nums transition-all ${
-                            active
-                              ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-semibold shadow-sm'
-                              : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-dark-primary hover:text-light-primary dark:hover:text-dark-primary'
-                          }`}
+                          onClick={() => setOpenStudyPickerId(null)}
+                          className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary"
                         >
-                          {pt}
+                          Done
                         </button>
-                      );
-                    })}
+                      </div>
+                      <div className="grid grid-cols-5 sm:grid-cols-10 gap-1" role="group" aria-label={`Rate study session for ${topic.name}`}>
+                        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(pt => {
+                          const active = todayScore === pt;
+                          return (
+                            <button
+                              key={pt}
+                              type="button"
+                              onClick={() => logStudyPoints(topic.id, pt)}
+                              title={active ? 'Tap again to remove feedback' : `Log ${pt}/10`}
+                              className={`h-8 rounded-md text-[12px] font-label tabular-nums transition-all ${
+                                active
+                                  ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm ring-1 ring-light-primary/40'
+                                  : 'bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary'
+                              }`}
+                            >
+                              {pt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <span className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {todayLog ? 'Tap the selected number again to remove today’s feedback.' : 'Pick 1 (a little) to 10 (deep session).'}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Quick link actions: Today's Priority & Your Day */}
+                  <div className="flex flex-wrap items-center gap-gutter-xs pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleStudyInPriorities(topic)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-label text-label-sm border transition-colors ${
+                        inPriorities
+                          ? 'bg-light-surface-variant text-light-primary border-light-primary/40 dark:bg-dark-surface-variant dark:text-dark-primary dark:border-dark-primary/40'
+                          : 'bg-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant/70 dark:border-dark-outline-variant/70 hover:border-light-primary dark:hover:border-dark-primary hover:text-light-primary dark:hover:text-dark-primary'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[13px]">
+                        {inPriorities ? 'check' : 'flag'}
+                      </span>
+                      <span>{inPriorities ? 'In Priorities' : 'Add to Priority'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => addStudyToYourDay(topic, 'Afternoon')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-label text-label-sm border transition-colors ${
+                        inYourDay
+                          ? 'bg-light-surface-variant text-light-primary border-light-primary/40 dark:bg-dark-surface-variant dark:text-dark-primary dark:border-dark-primary/40'
+                          : 'bg-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant/70 dark:border-dark-outline-variant/70 hover:border-light-primary dark:hover:border-dark-primary hover:text-light-primary dark:hover:text-dark-primary'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[13px]">
+                        {inYourDay ? 'event_available' : 'calendar_add_on'}
+                      </span>
+                      <span>{inYourDay ? `In ${timelineDay}` : 'Add to Your day'}</span>
+                    </button>
                   </div>
-                </div>
+                </article>
               );
             })
           )}
@@ -1721,14 +1889,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   {timeline.filter(b => b.day === timelineDay).length} blocks • click or drag a block to move
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={handleShiftLate}
-                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container text-light-on-surface dark:bg-dark-surface-container dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md transition-transform duration-state-change hover:scale-105 active:scale-95"
-              >
-                <span className="material-symbols-outlined text-[16px]">schedule</span>
-                <span data-design-text-token="label-md">Running late (+30m)</span>
-              </button>
             </header>
 
             <div className="flex flex-col gap-gutter-sm">
