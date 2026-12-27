@@ -4246,11 +4246,12 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             ];
             const consistencyRate = Math.round((heatmapLevels.filter(lvl => lvl > 0).length / heatmapLevels.length) * 100);
 
+            const dawnTasksDone = (streakCheckedInToday ? 1 : 0) + (completedHabits >= 3 ? 1 : 0) + (waterGlasses >= 4 ? 1 : 0);
             const badges = [
               { id: 'b-7day', title: '7-Day Igniter', desc: 'Completed a full week without missing', icon: 'local_fire_department', progress: `${Math.min(7, streakDays)}/7 days`, pct: Math.min(100, Math.round((streakDays / 7) * 100)), tone: 'primary' },
               { id: 'b-5km', title: '5km Trailblazer', desc: 'Logged 3+ morning runs this week', icon: 'directions_run', progress: '0/3 runs', pct: 0, tone: 'success' },
               { id: 'b-hydro', title: 'Hydration Pro', desc: 'Hit 8 glasses for 5 straight days', icon: 'water_drop', progress: `${waterGlasses}/8 today`, pct: waterPercent, tone: 'tertiary' },
-              { id: 'b-early', title: 'Dawn Ritualist', desc: 'Finished morning block before 09:00', icon: 'wb_sunny', progress: streakCheckedInToday ? 'Unlocked' : 'Locked', pct: streakCheckedInToday ? 100 : 0, tone: 'secondary' },
+              { id: 'b-early', title: 'Dawn Ritualist', desc: 'Check in today, finish 3+ habits, and drink 4+ glasses of water', icon: 'wb_sunny', progress: `${dawnTasksDone}/3 tasks`, pct: Math.round((dawnTasksDone / 3) * 100), tone: 'secondary' },
               { id: 'b-14day', title: '14-Day Iron Will', desc: `${Math.max(0, 14 - streakDays)} more days to unlock Gold tier`, icon: 'military_tech', progress: `${streakDays}/14 days`, pct: Math.min(100, Math.round((streakDays / 14) * 100)), tone: 'primary' },
               { id: 'b-10k', title: '10K Step Surge', desc: 'Reach 10,000 active steps today', icon: 'footprint', progress: `${dailySteps.toLocaleString()}/10k`, pct: stepPct, tone: 'success' },
             ];
@@ -5163,6 +5164,13 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               { emoji: '😊', label: 'Content', detail: 'Easy smile' },
               { emoji: '🌙', label: 'Unwind', detail: 'Restful evening' },
               { emoji: '🎉', label: 'Celebrate', detail: 'Milestone reached' },
+              { emoji: '😴', label: 'Drained', detail: 'Low battery today' },
+              { emoji: '😓', label: 'Tough day', detail: 'Harder than expected' },
+              { emoji: '🌧️', label: 'Heavy', detail: 'Cloudy mood' },
+              { emoji: '😤', label: 'Frustrated', detail: 'Something felt off' },
+              { emoji: '🤯', label: 'Overwhelmed', detail: 'Too much at once' },
+              { emoji: '💭', label: 'Overthinking', detail: 'Busy mind' },
+              { emoji: '🩹', label: 'Recovering', detail: 'Taking it easy' },
             ];
             const getStickerMeta = (emoji) => STICKER_CATALOG.find(s => s.emoji === emoji) || { emoji, label: 'Moment', detail: 'Stamped today' };
             const WORD_SPARKS = [
@@ -5172,6 +5180,10 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               { sticker: '✨', label: 'Small win', phrase: 'A tiny win that made the whole day feel lighter.' },
               { sticker: '📚', label: 'Good read', phrase: 'A few quiet pages that stuck with me.' },
               { sticker: '❤️', label: 'Grateful', phrase: 'Grateful for a small moment of kindness today.' },
+              { sticker: '😓', label: 'Rough day', phrase: 'Today was heavy and I just need to get it out.' },
+              { sticker: '😴', label: 'Low energy', phrase: 'Running on empty today — keeping things minimal.' },
+              { sticker: '🤯', label: 'Too much', phrase: 'Felt overwhelmed by everything piling up today.' },
+              { sticker: '💭', label: 'On my mind', phrase: 'Something kept looping in my head today.' },
             ];
             const WEEK_STICKERS = [
               { day: 'Monday', short: '21', sticker: dayMoods[21] || '🌿' },
@@ -5324,7 +5336,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     <div className="flex flex-col gap-gutter-xs">
                       <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-sm">2. How did today feel?</span>
                       <div className="flex flex-wrap items-center gap-gutter-xs">
-                        {['Focused', 'Calm', 'Energized', 'Grateful', 'Reflective', 'Cozy'].map(mood => (
+                        {['Focused', 'Calm', 'Energized', 'Grateful', 'Reflective', 'Cozy', 'Tired', 'Stressed', 'Anxious', 'Frustrated', 'Low', 'Overwhelmed', 'Numb'].map(mood => (
                           <button
                             key={mood}
                             type="button"
@@ -5576,7 +5588,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
                             {/* Edit mood */}
                             <div className="flex flex-wrap gap-1.5">
-                              {['Focused', 'Calm', 'Energized', 'Grateful', 'Reflective', 'Cozy'].map(mood => (
+                              {['Focused', 'Calm', 'Energized', 'Grateful', 'Reflective', 'Cozy', 'Tired', 'Stressed', 'Anxious', 'Frustrated', 'Low', 'Overwhelmed', 'Numb'].map(mood => (
                                 <button
                                   key={`edit-mood-${mood}`}
                                   type="button"
