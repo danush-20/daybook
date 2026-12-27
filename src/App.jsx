@@ -289,6 +289,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [newBlockTime, setNewBlockTime] = useState('');
   const [newBlockLane, setNewBlockLane] = useState('Morning');
   const [roadmapItems, setRoadmapItems] = useState(() => (Array.isArray(s.roadmapItems) ? s.roadmapItems : []));
+  const [newRoadmapLabel, setNewRoadmapLabel] = useState('');
+  const [newRoadmapQuarter, setNewRoadmapQuarter] = useState('Q1');
   const [projects, setProjects] = useState(() => (Array.isArray(s.projects) ? s.projects : INITIAL_PROJECTS));
   const [activeProjectId, setActiveProjectId] = useState(() => s.activeProjectId ?? null);
   const [pinnedProjectId, setPinnedProjectId] = useState(() => s.pinnedProjectId ?? null);
@@ -478,7 +480,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     setRoadmapItems(prev =>
       prev.map(item => {
         if (item.id === id) {
-          const nextPct = item.pct >= 100 ? 60 : Math.min(100, item.pct + 10);
+          const nextPct = item.pct >= 100 ? 0 : Math.min(100, item.pct + 10);
           const nextStatus = nextPct === 100 ? 'Shipped' : nextPct >= 80 ? 'On Track' : 'In Progress';
           showToast(`${item.label}: ${nextPct}%`);
           return { ...item, pct: nextPct, status: nextStatus };
@@ -486,6 +488,28 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
         return item;
       })
     );
+  }
+
+  function handleAddRoadmapItem(e) {
+    if (e) e.preventDefault();
+    const label = newRoadmapLabel.trim();
+    if (!label) return;
+    const quarter = newRoadmapQuarter.trim() || 'Q1';
+    const item = {
+      id: `rm-${Date.now()}`,
+      label,
+      pct: 0,
+      quarter,
+      status: 'In Progress',
+    };
+    setRoadmapItems(prev => [item, ...prev]);
+    setNewRoadmapLabel('');
+    showToast(`Added milestone "${label}"`);
+  }
+
+  function deleteRoadmapItem(id) {
+    setRoadmapItems(prev => prev.filter(item => item.id !== id));
+    showToast('Milestone removed');
   }
 
   function toggleHabit(id) {
@@ -2687,28 +2711,71 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">90-Day Roadmap</h2>
                         <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">Tap +10% to update</span>
                       </div>
+
+                      <form onSubmit={handleAddRoadmapItem} className="flex flex-wrap items-center gap-gutter-xs">
+                        <input
+                          type="text"
+                          value={newRoadmapLabel}
+                          onChange={e => setNewRoadmapLabel(e.target.value)}
+                          placeholder="Add a 90-day milestone..."
+                          className="flex-1 min-w-[160px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+                        />
+                        <input
+                          type="text"
+                          value={newRoadmapQuarter}
+                          onChange={e => setNewRoadmapQuarter(e.target.value)}
+                          placeholder="Q1"
+                          aria-label="Quarter or phase"
+                          className="w-20 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface text-center focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+                        />
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1 px-gutter-md py-1.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm hover:shadow-sm transition-all shrink-0"
+                        >
+                          <span className="material-symbols-outlined text-[15px]">add</span>
+                          <span data-design-text-token="label-sm">Add</span>
+                        </button>
+                      </form>
+
                       <div className="flex flex-col gap-gutter-sm">
-                        {roadmapItems.map(goal => (
-                          <div key={goal.id} className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-gutter-xs">
-                            <div className="flex items-center justify-between gap-gutter-sm">
-                              <span className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-md">{goal.label}</span>
-                              <button
-                                type="button"
-                                onClick={() => bumpRoadmap(goal.id)}
-                                className="px-gutter-sm py-0.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm tabular-nums shrink-0"
-                              >
-                                <span data-design-text-token="label-sm">{goal.pct === 100 ? 'Reset' : '+10%'}</span>
-                              </button>
+                        {roadmapItems.length === 0 ? (
+                          <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant text-center py-gutter-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant rounded-md">
+                            No milestones yet. Add your first 90-day goal above.
+                          </p>
+                        ) : (
+                          roadmapItems.map(goal => (
+                            <div key={goal.id} className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-gutter-xs">
+                              <div className="flex items-center justify-between gap-gutter-sm">
+                                <span className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface min-w-0 break-words" data-design-text-token="body-md">{goal.label}</span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => bumpRoadmap(goal.id)}
+                                    className="px-gutter-sm py-0.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm tabular-nums shrink-0"
+                                  >
+                                    <span data-design-text-token="label-sm">{goal.pct === 100 ? 'Reset' : '+10%'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Delete ${goal.label}`}
+                                    title="Remove milestone"
+                                    onClick={() => deleteRoadmapItem(goal.id)}
+                                    className="inline-flex items-center justify-center w-6 h-6 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 transition-colors"
+                                  >
+                                    <span className="material-symbols-outlined text-[15px]">delete</span>
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="flex items-center justify-between gap-gutter-sm">
+                                <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{goal.quarter} • {goal.status}</span>
+                                <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">{goal.pct}%</span>
+                              </div>
+                              <div className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                                <div className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill" style={{ width: `${goal.pct}%` }}></div>
+                              </div>
                             </div>
-                            <div className="flex items-center justify-between gap-gutter-sm">
-                              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{goal.quarter} • {goal.status}</span>
-                              <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">{goal.pct}%</span>
-                            </div>
-                            <div className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
-                              <div className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill" style={{ width: `${goal.pct}%` }}></div>
-                            </div>
-                          </div>
-                        ))}
+                          ))
+                        )}
                       </div>
                     </section>
 
