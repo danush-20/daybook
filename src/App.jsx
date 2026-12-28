@@ -311,7 +311,10 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [newProjectLinkUrl, setNewProjectLinkUrl] = useState('');
   const [streakDays, setStreakDays] = useState(() => (typeof s.streakDays === 'number' ? s.streakDays : 0));
   const [streakCheckedInToday, setStreakCheckedInToday] = useState(() => Boolean(s.streakCheckedInToday));
+  const [lastStreakDate, setLastStreakDate] = useState(() => (typeof s.lastStreakDate === 'string' ? s.lastStreakDate : ''));
   const [dailySteps, setDailySteps] = useState(() => (typeof s.dailySteps === 'number' ? s.dailySteps : 0));
+  const [dailyHistory, setDailyHistory] = useState(() => (s.dailyHistory && typeof s.dailyHistory === 'object' ? s.dailyHistory : {}));
+  const [lastDailyResetDate, setLastDailyResetDate] = useState(() => (typeof s.lastDailyResetDate === 'string' ? s.lastDailyResetDate : ''));
   const [newHabitName, setNewHabitName] = useState('');
   const [newHabitMeta, setNewHabitMeta] = useState('15 min');
   const [claimedBadges, setClaimedBadges] = useState(() => (Array.isArray(s.claimedBadges) ? s.claimedBadges : []));
@@ -368,7 +371,10 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
         pinnedProjectId,
         streakDays,
         streakCheckedInToday,
+        lastStreakDate,
         dailySteps,
+        dailyHistory,
+        lastDailyResetDate,
         claimedBadges,
         books,
         selectedBookId,
@@ -403,7 +409,10 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     pinnedProjectId,
     streakDays,
     streakCheckedInToday,
+    lastStreakDate,
     dailySteps,
+    dailyHistory,
+    lastDailyResetDate,
     claimedBadges,
     books,
     selectedBookId,
@@ -434,16 +443,59 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     }, 2600);
   }
 
-  function getTodayDateKey() {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
+  function getDateKey(dateObj = new Date()) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const day = String(dateObj.getDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
   }
 
+  function getTodayDateKey() {
+    return getDateKey(new Date());
+  }
+
+  function parseDateKeyLocal(dateKey) {
+    if (!dateKey || typeof dateKey !== 'string') return null;
+    const parts = dateKey.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+
+  function getDateDiffDays(fromKey, toKey) {
+    const fromDate = parseDateKeyLocal(fromKey);
+    const toDate = parseDateKeyLocal(toKey);
+    if (!fromDate || !toDate) return Infinity;
+    return Math.round((toDate.getTime() - fromDate.getTime()) / (24 * 60 * 60 * 1000));
+  }
+
+  function getEntryDateKey(entry) {
+    if (entry && typeof entry.dateKey === 'string' && entry.dateKey) return entry.dateKey;
+    if (entry && typeof entry.id === 'string' && entry.id.startsWith('j-')) {
+      const ts = Number(entry.id.slice(2));
+      if (!Number.isNaN(ts) && ts > 1000000000000) {
+        return getDateKey(new Date(ts));
+      }
+    }
+    return '';
+  }
+
+  function formatJournalDateLabel(entry, currentTodayKey) {
+    const entryKey = getEntryDateKey(entry);
+    if (!entryKey || entryKey === currentTodayKey) return entry.date;
+    const parsed = parseDateKeyLocal(entryKey);
+    if (!parsed) return entry.date;
+    const timePart = typeof entry.date === 'string' && entry.date.includes('•')
+      ? entry.date.split('•').slice(1).join('•').trim()
+      : '';
+    const diff = getDateDiffDays(entryKey, currentTodayKey);
+    const shortDate = diff === 1
+      ? 'Yesterday'
+      : parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return timePart ? `${shortDate} • ${timePart}` : shortDate;
+  }
+
   const timeString = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
-  const todayDateKey = getTodayDateKey();
+  const todayDateKey = getDateKey(now);
   const dailyTasks = tasks.filter(t => t.tag !== 'Open Source');
   const completedTasks = dailyTasks.filter(t => t.done).length;
   const completedHabits = habits.filter(h => h.done).length;
@@ -633,6 +685,124 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
       return changed ? [...toAdd, ...next] : prev;
     });
   }, [todayDateKey, studyTopics]);
+
+  // Daily rollover: archive previous day's records and reset water, steps, habits, active streak check-in, and journal drafts
+  useEffect(() => {
+    if (lastDailyResetDate === todayDateKey) return;
+
+    const latestJournalKey = journalEntries.reduce((latest, entry) => {
+      const k = getEntryDateKey(entry);
+      return k && k > latest ? k : latest;
+    }, '');
+
+    // If upgrading from legacy state without lastDailyResetDate, only auto-rollover when
+    // saved records clearly belong to an earlier calendar day.
+    const inferredPrevDate = lastDailyResetDate || (
+      (lastStreakDate && lastStreakDate < todayDateKey ? lastStreakDate : '') ||
+      (latestJournalKey && latestJournalKey < todayDateKey ? latestJournalKey : '')
+    );
+
+    if (inferredPrevDate && inferredPrevDate < todayDateKey) {
+      const completedHabitIds = habits.filter(h => h.done).map(h => h.id);
+      const prevRecord = {
+        date: inferredPrevDate,
+        waterGlasses,
+        dailySteps,
+        habitsCompleted: completedHabitIds.length,
+        habitsTotal: habits.length,
+        completedHabitIds,
+        streakCheckedIn: Boolean(streakCheckedInToday),
+        streakDays,
+      };
+      setDailyHistory(prev => ({
+        ...prev,
+        [inferredPrevDate]: prevRecord,
+      }));
+
+      // Reset daily trackers for the new day
+      setWaterGlasses(0);
+      setDailySteps(0);
+      setHabits(prev => prev.map(h => ({ ...h, done: false })));
+      setStreakCheckedInToday(false);
+
+      // Keep active streak only if the last check-in was yesterday (or today); otherwise reset to 0
+      const effectiveLastStreak = lastStreakDate || (streakCheckedInToday ? inferredPrevDate : '');
+      const streakGapDays = effectiveLastStreak ? getDateDiffDays(effectiveLastStreak, todayDateKey) : Infinity;
+      if (streakGapDays > 1) {
+        setStreakDays(0);
+      } else if (!lastStreakDate && streakCheckedInToday) {
+        setLastStreakDate(inferredPrevDate);
+      }
+
+      // Reset journal drafts and normalize old "Today" labels on saved entries
+      setQuickJournalInput('');
+      setJournalTitleInput('');
+      setJournalInput('');
+      setJournalImageInput('');
+      setSelectedStickers([]);
+      setJournalEntries(prev =>
+        prev.map(entry => {
+          const entryKey = getEntryDateKey(entry) || inferredPrevDate;
+          if (entryKey < todayDateKey && typeof entry.date === 'string' && entry.date.startsWith('Today')) {
+            const parsed = parseDateKeyLocal(entryKey);
+            const timePart = entry.date.includes('•') ? entry.date.split('•').slice(1).join('•').trim() : '';
+            const shortDate = parsed
+              ? parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+              : entryKey;
+            return {
+              ...entry,
+              dateKey: entryKey,
+              date: timePart ? `${shortDate} • ${timePart}` : shortDate,
+              dayLabel: parsed ? parsed.toLocaleDateString('en-US', { weekday: 'long' }) : (entry.dayLabel || shortDate),
+            };
+          }
+          if (!entry.dateKey && entryKey) {
+            return { ...entry, dateKey: entryKey };
+          }
+          return entry;
+        })
+      );
+
+      setLastDailyResetDate(todayDateKey);
+      showToast('New day started — daily records saved & trackers reset');
+      return;
+    }
+
+    setLastDailyResetDate(todayDateKey);
+  }, [todayDateKey, lastDailyResetDate]);
+
+  // Keep today's live snapshot saved in dailyHistory so history & heatmaps stay accurate
+  useEffect(() => {
+    if (lastDailyResetDate !== todayDateKey) return;
+    const completedHabitIds = habits.filter(h => h.done).map(h => h.id);
+    setDailyHistory(prev => {
+      const existing = prev[todayDateKey];
+      if (
+        existing &&
+        existing.waterGlasses === waterGlasses &&
+        existing.dailySteps === dailySteps &&
+        existing.habitsCompleted === completedHabitIds.length &&
+        existing.habitsTotal === habits.length &&
+        existing.streakCheckedIn === Boolean(streakCheckedInToday) &&
+        existing.streakDays === streakDays
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [todayDateKey]: {
+          date: todayDateKey,
+          waterGlasses,
+          dailySteps,
+          habitsCompleted: completedHabitIds.length,
+          habitsTotal: habits.length,
+          completedHabitIds,
+          streakCheckedIn: Boolean(streakCheckedInToday),
+          streakDays,
+        },
+      };
+    });
+  }, [todayDateKey, lastDailyResetDate, waterGlasses, dailySteps, habits, streakCheckedInToday, streakDays]);
 
   function setStudyRepeatMode(topic, nextMode) {
     const currentMode = topic.repeatMode || (topic.repeatDaily ? 'daily' : 'none');
@@ -2624,7 +2794,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         e.preventDefault();
                         const trimmed = quickJournalInput.trim();
                         if (!trimmed) return;
-                        setJournalEntries(prev => [{ id: `j-${Date.now()}`, date: `Today • ${timeString.slice(0, 5)}`, dayLabel: 'Today', mood: selectedMood, stickers: selectedStickers.length ? [...selectedStickers] : ['✨'], title: '', text: trimmed }, ...prev]);
+                        setJournalEntries(prev => [{ id: `j-${Date.now()}`, dateKey: todayDateKey, date: `Today • ${timeString.slice(0, 5)}`, dayLabel: now.toLocaleDateString('en-US', { weekday: 'long' }), mood: selectedMood, stickers: selectedStickers.length ? [...selectedStickers] : ['✨'], title: '', text: trimmed }, ...prev]);
                         setQuickJournalInput('');
                         showToast('Saved reflection to Journal');
                       }
@@ -2638,7 +2808,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     onClick={() => {
                       const trimmed = quickJournalInput.trim();
                       if (!trimmed) return;
-                      setJournalEntries(prev => [{ id: `j-${Date.now()}`, date: `Today • ${timeString.slice(0, 5)}`, dayLabel: 'Today', mood: selectedMood, stickers: selectedStickers.length ? [...selectedStickers] : ['✨'], title: '', text: trimmed }, ...prev]);
+                      setJournalEntries(prev => [{ id: `j-${Date.now()}`, dateKey: todayDateKey, date: `Today • ${timeString.slice(0, 5)}`, dayLabel: now.toLocaleDateString('en-US', { weekday: 'long' }), mood: selectedMood, stickers: selectedStickers.length ? [...selectedStickers] : ['✨'], title: '', text: trimmed }, ...prev]);
                       setQuickJournalInput('');
                       showToast('Saved reflection to Journal');
                     }}
@@ -2651,7 +2821,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 {journalEntries[0] && (
                   <div className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/50 dark:border-dark-outline-variant/50 flex flex-col gap-0.5">
                     <div className="flex items-center justify-between gap-gutter-xs">
-                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{journalEntries[0].date}</span>
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{formatJournalDateLabel(journalEntries[0], todayDateKey)}</span>
                       <div className="flex items-center gap-1.5">
                         {journalEntries[0].stickers && journalEntries[0].stickers.length > 0 && (
                           <span className="text-body-sm leading-none" aria-hidden="true">{journalEntries[0].stickers.slice(0, 2).join(' ')}</span>
@@ -4229,23 +4399,48 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             const stepGoal = 10000;
             const stepPct = Math.min(100, Math.round((dailySteps / stepGoal) * 100));
 
-            const weekChain = [
-              { day: 'Mon', done: false },
-              { day: 'Tue', done: false },
-              { day: 'Wed', done: false },
-              { day: 'Thu', done: false },
-              { day: 'Fri', done: false },
-              { day: 'Sat', done: streakCheckedInToday, today: true },
-              { day: 'Sun', done: false },
-            ];
+            const weekChain = (() => {
+              const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+              const today = new Date();
+              today.setHours(0, 0, 0, 0);
+              const mondayOffset = (today.getDay() + 6) % 7;
+              const monday = new Date(today);
+              monday.setDate(today.getDate() - mondayOffset);
+              return dayNames.map((day, idx) => {
+                const d = new Date(monday);
+                d.setDate(monday.getDate() + idx);
+                const key = getDateKey(d);
+                const rec = dailyHistory[key];
+                const isToday = key === todayDateKey;
+                const done = isToday
+                  ? streakCheckedInToday
+                  : Boolean(rec && rec.streakCheckedIn);
+                return { day, done, today: isToday };
+              });
+            })();
 
             const todayHeatmapLevel = streakCheckedInToday || habitPct === 100 ? (habits.length ? 3 : 0) : habitPct >= 50 ? 2 : habitPct > 0 ? 1 : 0;
-            const heatmapLevels = [
-              0, 0, 0, 0, 0, 0, 0,
-              0, 0, 0, 0, 0, 0, 0,
-              0, 0, 0, 0, 0, 0, 0,
-              0, 0, 0, 0, 0, 0, todayHeatmapLevel,
-            ];
+            const heatmapLevels = Array.from({ length: 28 }, (_, idx) => {
+              const d = new Date();
+              d.setHours(0, 0, 0, 0);
+              d.setDate(d.getDate() - (27 - idx));
+              const key = getDateKey(d);
+              if (key === todayDateKey) return todayHeatmapLevel;
+              const rec = dailyHistory[key];
+              if (!rec) return 0;
+              if (rec.streakCheckedIn) return 3;
+              const total = rec.habitsTotal || 0;
+              const completed = rec.habitsCompleted || 0;
+              if (total > 0) {
+                const pct = Math.round((completed / total) * 100);
+                if (pct === 100) return 3;
+                if (pct >= 50) return 2;
+                if (pct > 0) return 1;
+              }
+              if ((rec.waterGlasses || 0) >= waterGoal || (rec.dailySteps || 0) >= stepGoal) return 2;
+              if ((rec.waterGlasses || 0) > 0 || (rec.dailySteps || 0) > 0) return 1;
+              return 0;
+            });
             const consistencyRate = Math.round((heatmapLevels.filter(lvl => lvl > 0).length / heatmapLevels.length) * 100);
 
             const studyStreakDays = (() => {
@@ -4290,6 +4485,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 return;
               }
               setStreakCheckedInToday(true);
+              setLastStreakDate(todayDateKey);
               setStreakDays(prev => prev + 1);
               showToast(`🔥 Streak maintained! ${streakDays + 1}-day streak active!`);
             }
@@ -5268,8 +5464,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               setJournalEntries(prev => [
                 {
                   id: `j-${Date.now()}`,
+                  dateKey: todayDateKey,
                   date: `Today • ${timeString.slice(0, 5)}`,
-                  dayLabel: 'Saturday',
+                  dayLabel: now.toLocaleDateString('en-US', { weekday: 'long' }),
                   mood: selectedMood,
                   stickers: stickersToSave,
                   title: trimmedTitle,
@@ -5279,7 +5476,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 ...prev,
               ]);
               if (stickersToSave[0]) {
-                setDayMoods(prev => ({ ...prev, 26: stickersToSave[0] }));
+                setDayMoods(prev => ({ ...prev, [now.getDate()]: stickersToSave[0] }));
               }
               setJournalTitleInput('');
               setJournalInput('');
@@ -5593,7 +5790,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             className="p-gutter-lg rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-primary dark:border-dark-primary flex flex-col gap-gutter-sm"
                           >
                             <div className="flex items-center justify-between gap-gutter-sm">
-                              <span className="font-title text-title-sm text-light-primary dark:text-dark-primary" data-design-text-token="title-sm">Editing page • {entry.date}</span>
+                              <span className="font-title text-title-sm text-light-primary dark:text-dark-primary" data-design-text-token="title-sm">Editing page • {formatJournalDateLabel(entry, todayDateKey)}</span>
                               <button
                                 type="button"
                                 onClick={() => setEditingJournalId(null)}
@@ -5769,7 +5966,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           </div>
 
                           <div className="pt-gutter-xs border-t border-light-outline-variant/40 dark:border-dark-outline-variant/40 flex items-center justify-between gap-gutter-sm">
-                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{entry.date}</span>
+                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{formatJournalDateLabel(entry, todayDateKey)}</span>
                             <div className="flex items-center gap-1">
                               {['❤️', '✨', '🌿'].map(quickSt => (
                                 <button
