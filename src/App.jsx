@@ -252,7 +252,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
   // Multi-page states
   const [calendarView, setCalendarView] = useState('month');
-  const [selectedDay, setSelectedDay] = useState(26);
+  const [selectedDay, setSelectedDay] = useState(() => new Date().getDate());
   const [calendarEvents, setCalendarEvents] = useState(() => (Array.isArray(s.calendarEvents) ? s.calendarEvents : []));
   const [newEventTitle, setNewEventTitle] = useState('');
   const [newEventTone, setNewEventTone] = useState('primary');
@@ -273,9 +273,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [showDeferredTasks, setShowDeferredTasks] = useState(false);
   const [priorityTimeInput, setPriorityTimeInput] = useState('');
   const [weekOffset, setWeekOffset] = useState(0);
-  const [selectedWeekDay, setSelectedWeekDay] = useState(5);
+  const [selectedWeekDay, setSelectedWeekDay] = useState(() => (new Date().getDay() + 6) % 7);
+  const [selectedDateKey, setSelectedDateKey] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [journalFilterDateKey, setJournalFilterDateKey] = useState('');
   const [dashboardHabits, setDashboardHabits] = useState(() => (Array.isArray(s.dashboardHabits) ? s.dashboardHabits : []));
-  const [selectedMomentumDay, setSelectedMomentumDay] = useState('Sat');
+  const [selectedMomentumDay, setSelectedMomentumDay] = useState(() => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date().getDay()]);
   const [energyLevel, setEnergyLevel] = useState('Focused');
   const [priorityInput, setPriorityInput] = useState('');
   const [taskViewMode, setTaskViewMode] = useState('list');
@@ -496,6 +501,28 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
   const timeString = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
   const todayDateKey = getDateKey(now);
+  const todayYear = now.getFullYear();
+  const todayMonth = now.getMonth();
+  const todayDayNum = now.getDate();
+  const todayWeekdayLong = now.toLocaleDateString('en-US', { weekday: 'long' });
+  const todayMonthLong = now.toLocaleDateString('en-US', { month: 'long' });
+  const todayMonthShort = now.toLocaleDateString('en-US', { month: 'short' });
+  const todayShortLabel = `${todayMonthShort} ${todayDayNum}`;
+  const todayHeroBadge = `${todayWeekdayLong.toUpperCase()} • ${todayMonthLong.toUpperCase()} ${todayDayNum}`;
+  const daysInCurrentMonth = new Date(todayYear, todayMonth + 1, 0).getDate();
+  const currentMonthStartOffset = (new Date(todayYear, todayMonth, 1).getDay() + 6) % 7;
+  const currentWeekDates = (() => {
+    const todayStart = new Date(todayYear, todayMonth, todayDayNum);
+    const diffToMon = (todayStart.getDay() + 6) % 7;
+    const monday = new Date(todayYear, todayMonth, todayDayNum - diffToMon);
+    return Array.from({ length: 7 }, (_, i) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i));
+  })();
+  const isViewingToday = selectedDateKey === todayDateKey;
+  const viewedDayRecord = isViewingToday ? null : (dailyHistory[selectedDateKey] || null);
+  const viewedDateObj = parseDateKeyLocal(selectedDateKey) || now;
+  const viewedDateLabel = viewedDateObj.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const displayWaterGlasses = isViewingToday ? waterGlasses : (viewedDayRecord ? (viewedDayRecord.waterGlasses || 0) : 0);
+  const displayWaterPercent = Math.min(100, Math.round((displayWaterGlasses / waterGoal) * 100));
   const dailyTasks = tasks.filter(t => t.tag !== 'Open Source');
   const completedTasks = dailyTasks.filter(t => t.done).length;
   const completedHabits = habits.filter(h => h.done).length;
@@ -764,6 +791,10 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
       );
 
       setLastDailyResetDate(todayDateKey);
+      setSelectedDay(todayDayNum);
+      setSelectedDateKey(todayDateKey);
+      setSelectedWeekDay((now.getDay() + 6) % 7);
+      setSelectedMomentumDay(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][now.getDay()]);
       showToast('New day started — daily records saved & trackers reset');
       return;
     }
@@ -1748,7 +1779,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 <div className="flex flex-col gap-gutter-md flex-1">
                   <div className="flex flex-wrap items-center gap-gutter-sm sm:pr-24">
                     <span className="font-label text-label-sm px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface tabular-nums" data-design-text-token="label-sm">
-                      SATURDAY • DECEMBER 26
+                      {todayHeroBadge}
                     </span>
                     <span className="inline-flex items-center gap-gutter-xs font-label text-label-sm px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface tabular-nums" data-design-text-token="label-sm">
                       <span className="w-2 h-2 rounded-full bg-light-success dark:bg-dark-success anim-pulse-dot"></span>
@@ -1894,14 +1925,24 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   d.getMonth() === todayDate.getMonth() &&
                   d.getDate() === todayDate.getDate() + 1;
                 const short = shortNames[d.getDay()];
+                const dKey = getDateKey(d);
+                const hist = dailyHistory[dKey];
+                const histPct = hist
+                  ? (hist.streakCheckedIn
+                      ? 100
+                      : hist.habitsTotal > 0
+                        ? Math.round((hist.habitsCompleted / hist.habitsTotal) * 100)
+                        : (hist.waterGlasses >= waterGoal ? 100 : Math.round(((hist.waterGlasses || 0) / waterGoal) * 50)))
+                  : 0;
                 weekDays.push({
                   key: isToday ? 'Today' : isTomorrow ? 'Tomorrow' : short,
+                  dateKey: dKey,
                   label: dayNames[d.getDay()],
                   short,
                   date: d,
                   day: d.getDate(),
                   monthShort: d.toLocaleString('en-US', { month: 'short' }),
-                  pct: isToday ? dailyPercent : 0,
+                  pct: isToday ? dailyPercent : histPct,
                 });
               }
 
@@ -1912,7 +1953,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   ? `${firstDay.monthShort} ${firstDay.day}`
                   : `${firstDay.monthShort} ${firstDay.day} — ${lastDay.day}`;
 
-              const activeIdx = Math.min(selectedWeekDay, weekDays.length - 1);
+              const matchedIdx = weekDays.findIndex(w => w.dateKey === selectedDateKey);
+              const activeIdx = matchedIdx >= 0 ? matchedIdx : Math.min(selectedWeekDay, weekDays.length - 1);
 
               return (
             <div className="bg-light-surface-container-low dark:bg-dark-surface-container-lowest border-t border-light-outline-variant dark:border-dark-outline-variant px-gutter-lg py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
@@ -1949,11 +1991,13 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       key={`${d.monthShort}-${d.day}`}
                       type="button"
                       onClick={() => {
+                        setSelectedDateKey(d.dateKey);
+                        setSelectedDay(d.day);
                         setSelectedWeekDay(idx);
                         setSelectedMomentumDay(d.short);
                         setTimelineDay(d.key);
                         setSelectedBlockId(null);
-                        showToast(`Switched schedule to ${d.label} ${d.monthShort} ${d.day}`);
+                        showToast(`Showing ${d.label}, ${d.monthShort} ${d.day} records`);
                       }}
                       className={`flex-1 min-w-[96px] flex items-center justify-between gap-1 px-gutter-sm py-gutter-xs rounded-md transition-all duration-state-change ${
                         isSel
@@ -2006,12 +2050,23 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               data-component-variant="action"
               role="button"
               tabIndex={0}
-              aria-label={`Water ${waterGlasses} of ${waterGoal} glasses. Click to add one glass.`}
-              onClick={handleAddWater}
+              aria-label={isViewingToday ? `Water ${displayWaterGlasses} of ${waterGoal} glasses. Click to add one glass.` : `Water on ${viewedDateLabel}: ${displayWaterGlasses} of ${waterGoal} glasses.`}
+              onClick={() => {
+                if (!isViewingToday) {
+                  setSelectedDateKey(todayDateKey);
+                  setSelectedDay(todayDayNum);
+                  setSelectedWeekDay((now.getDay() + 6) % 7);
+                  setSelectedMomentumDay(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][now.getDay()]);
+                  setTimelineDay('Today');
+                  showToast(`Viewing Today (${todayShortLabel})`);
+                  return;
+                }
+                handleAddWater();
+              }}
               onKeyDown={e => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  handleAddWater();
+                  if (isViewingToday) handleAddWater();
                 }
               }}
               className="relative overflow-hidden h-full p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-gutter-sm transition-all duration-state-change hover:-translate-y-0.5 hover:border-light-primary dark:hover:border-dark-primary cursor-pointer select-none anim-enter"
@@ -2025,7 +2080,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 </div>
                 <div className="flex items-baseline gap-1">
                   <span className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums leading-none" data-design-text-token="headline-lg">
-                    {waterGlasses}
+                    {displayWaterGlasses}
                   </span>
                   <span className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-md">
                     of {waterGoal}
@@ -2033,9 +2088,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">
-                    {waterGlasses >= waterGoal ? 'Goal reached' : 'Tap to add'}
+                    {!isViewingToday ? viewedDateLabel : (displayWaterGlasses >= waterGoal ? 'Goal reached' : 'Tap to add')}
                   </span>
-                  {waterGlasses > 0 && (
+                  {isViewingToday && waterGlasses > 0 && (
                     <button
                       type="button"
                       aria-label="Reset water glasses"
@@ -2066,7 +2121,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   {/* Dynamic water fill + ice cubes clipped to glass */}
                   <g clipPath="url(#waterGlassClip)">
                     {(() => {
-                      const fillH = Math.max(0, Math.min(64, Math.round((waterPercent / 100) * 64)));
+                      const fillH = Math.max(0, Math.min(64, Math.round((displayWaterPercent / 100) * 64)));
                       const waterY = 80 - fillH;
                       return (
                         <>
@@ -2252,9 +2307,12 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         key={day}
                         type="button"
                         onClick={() => {
+                          const targetDate = new Date(todayYear, todayMonth, day === 'Today' ? todayDayNum : todayDayNum + 1);
                           setTimelineDay(day);
-                          setSelectedWeekDay(day === 'Today' ? 5 : 6);
-                          setSelectedMomentumDay(day === 'Today' ? 'Sat' : 'Sun');
+                          setSelectedDateKey(getDateKey(targetDate));
+                          setSelectedDay(targetDate.getDate());
+                          setSelectedWeekDay((targetDate.getDay() + 6) % 7);
+                          setSelectedMomentumDay(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][targetDate.getDay()]);
                           setSelectedBlockId(null);
                         }}
                         className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm transition-all duration-state-change ${
@@ -2932,7 +2990,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
                 <div className="relative z-10 flex flex-col gap-gutter-xs">
                   <div className="flex items-center gap-gutter-sm">
-                    <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface" data-design-text-token="label-sm">DECEMBER 2026</span>
+                    <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface" data-design-text-token="label-sm">{todayMonthLong.toUpperCase()} {todayYear}</span>
                     <span className="inline-flex items-center gap-1 font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-lowest/20 dark:bg-dark-surface-container-lowest/50 tabular-nums" data-design-text-token="label-sm">
                       <span className="w-1.5 h-1.5 rounded-full bg-light-success dark:bg-dark-success anim-pulse-dot"></span>
                       {calendarEvents.length} events • {Object.keys(dayMoods).length} moods logged
@@ -2945,12 +3003,13 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedDay(26);
-                      showToast('Jumped to Today (Dec 26)');
+                      setSelectedDay(todayDayNum);
+                      setSelectedDateKey(todayDateKey);
+                      showToast(`Jumped to Today (${todayShortLabel})`);
                     }}
                     className="px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface font-label text-label-sm transition-transform hover:scale-105 active:scale-95"
                   >
-                    <span data-design-text-token="label-sm">Today (Dec 26)</span>
+                    <span data-design-text-token="label-sm">Today ({todayShortLabel})</span>
                   </button>
                   <div className="inline-flex items-center gap-1 p-1 rounded-full bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-lowest dark:text-dark-on-surface shadow-sm">
                     {['month', 'week', 'day'].map(mode => (
@@ -2981,16 +3040,22 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         ))}
                       </div>
                       <div className="grid grid-cols-7 gap-gutter-xs">
-                        <div className="h-24 rounded-md bg-light-surface-container-low/50 dark:bg-dark-surface-container/30"></div>
-                        {Array.from({ length: 31 }, (_, i) => i + 1).map(day => {
+                        {Array.from({ length: currentMonthStartOffset }, (_, i) => (
+                          <div key={`pad-${i}`} className="h-24 rounded-md bg-light-surface-container-low/50 dark:bg-dark-surface-container/30"></div>
+                        ))}
+                        {Array.from({ length: daysInCurrentMonth }, (_, i) => i + 1).map(day => {
                           const dayEvents = calendarEvents.filter(e => e.day === day);
                           const isSelected = selectedDay === day;
-                          const isToday = day === 26;
+                          const isToday = day === todayDayNum;
+                          const cellDateKey = getDateKey(new Date(todayYear, todayMonth, day));
                           return (
                             <button
                               key={day}
                               type="button"
-                              onClick={() => setSelectedDay(day)}
+                              onClick={() => {
+                                setSelectedDay(day);
+                                setSelectedDateKey(cellDateKey);
+                              }}
                               className={`h-24 p-gutter-xs rounded-md border text-left flex flex-col justify-between transition-all duration-state-change hover:-translate-y-0.5 hover:shadow-sm ${
                                 isSelected
                                   ? 'border-light-primary dark:border-dark-primary bg-light-surface-variant/60 dark:bg-dark-surface-variant/60 ring-1 ring-light-primary dark:ring-dark-primary'
@@ -3029,14 +3094,23 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
                   {calendarView === 'week' && (
                     <div className="flex flex-col gap-gutter-sm">
-                      {[21, 22, 23, 24, 25, 26, 27].map((day, idx) => {
-                        const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+                      {currentWeekDates.map(dt => {
+                        const day = dt.getDate();
+                        const dtKey = getDateKey(dt);
+                        const dayShort = dt.toLocaleDateString('en-US', { weekday: 'short' });
                         const dayEvents = calendarEvents.filter(e => e.day === day);
+                        const rec = dtKey === todayDateKey
+                          ? { waterGlasses, dailySteps, habitsCompleted: completedHabits, habitsTotal: habits.length, streakCheckedIn: streakCheckedInToday }
+                          : dailyHistory[dtKey];
+                        const hasRec = rec && (rec.waterGlasses > 0 || rec.dailySteps > 0 || rec.habitsCompleted > 0 || rec.streakCheckedIn);
                         return (
                           <button
-                            key={day}
+                            key={dtKey}
                             type="button"
-                            onClick={() => setSelectedDay(day)}
+                            onClick={() => {
+                              setSelectedDay(day);
+                              setSelectedDateKey(dtKey);
+                            }}
                             className={`flex items-center justify-between p-gutter-md rounded-md border text-left transition-all duration-state-change hover:-translate-y-0.5 ${
                               selectedDay === day
                                 ? 'border-light-primary dark:border-dark-primary bg-light-surface-variant/40 dark:bg-dark-surface-variant/40'
@@ -3044,10 +3118,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             }`}
                           >
                             <div className="flex items-center gap-gutter-md">
-                              <span className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface w-20 tabular-nums" data-design-text-token="title-md">{names[idx]} {day}</span>
+                              <span className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface w-20 tabular-nums" data-design-text-token="title-md">{dayShort} {day}</span>
                               <span className="text-base">{dayMoods[day] || '·'}</span>
                               <span className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">
-                                {dayEvents.length > 0 ? dayEvents.map(e => e.title).join(' • ') : 'Open focus day'}
+                                {dayEvents.length > 0
+                                  ? dayEvents.map(e => e.title).join(' • ')
+                                  : hasRec
+                                    ? `${rec.waterGlasses || 0} water • ${(rec.dailySteps || 0).toLocaleString()} steps • ${rec.habitsCompleted || 0}/${rec.habitsTotal || 0} habits`
+                                    : 'Open focus day'}
                               </span>
                             </div>
                             <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
@@ -3062,7 +3140,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   {calendarView === 'day' && (
                     <div className="flex flex-col gap-gutter-sm">
                       <div className="flex items-center justify-between pb-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
-                        <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">December {selectedDay}, 2026</h2>
+                        <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">{todayMonthLong} {selectedDay}, {todayYear}</h2>
                         <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">Mood: {dayMoods[selectedDay] || 'Unset'}</span>
                       </div>
                       {timeline.map(block => (
@@ -3078,7 +3156,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 <section className="lg:col-span-4 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
                   <header className="flex items-center justify-between">
                     <div className="flex items-center gap-gutter-xs">
-                      <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Dec {selectedDay}</h2>
+                      <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">{todayMonthShort} {selectedDay}</h2>
                       {dayMoods[selectedDay] && <span className="text-lg">{dayMoods[selectedDay]}</span>}
                     </div>
                     <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-on-surface-variant dark:bg-dark-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">
@@ -3088,7 +3166,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
                   {/* Interactive Mood Stamp Picker */}
                   <div className="flex flex-col gap-gutter-xs p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container">
-                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Stamp mood for Dec {selectedDay}</span>
+                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Stamp mood for {todayMonthShort} {selectedDay}</span>
                     <div className="flex items-center justify-between gap-1">
                       {['🎯', '🌿', '🔥', '✨', '☕', '😊'].map(emoji => (
                         <button
@@ -3096,7 +3174,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           type="button"
                           onClick={() => {
                             setDayMoods(prev => ({ ...prev, [selectedDay]: emoji }));
-                            showToast(`Stamped ${emoji} on Dec ${selectedDay}`);
+                            showToast(`Stamped ${emoji} on ${todayMonthShort} ${selectedDay}`);
                           }}
                           className={`w-9 h-9 rounded-full flex items-center justify-center text-base transition-transform hover:scale-110 active:scale-95 ${
                             dayMoods[selectedDay] === emoji
@@ -3110,10 +3188,35 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     </div>
                   </div>
 
+                  {/* Saved Daily Record Summary for Selected Day */}
+                  {(() => {
+                    const selKey = getDateKey(new Date(todayYear, todayMonth, selectedDay));
+                    const rec = selKey === todayDateKey
+                      ? { waterGlasses, dailySteps, habitsCompleted: completedHabits, habitsTotal: habits.length, streakCheckedIn: streakCheckedInToday }
+                      : dailyHistory[selKey];
+                    if (!rec) return null;
+                    return (
+                      <div className="grid grid-cols-3 gap-1.5 p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/50 dark:border-dark-outline-variant/50 text-center">
+                        <div className="flex flex-col">
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Water</span>
+                          <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">{rec.waterGlasses || 0}/{waterGoal}</span>
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Steps</span>
+                          <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">{(rec.dailySteps || 0).toLocaleString()}</span>
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Habits</span>
+                          <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">{rec.habitsCompleted || 0}/{rec.habitsTotal || 0}</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <div className="flex flex-col gap-gutter-sm">
                     {calendarEvents.filter(e => e.day === selectedDay).length === 0 ? (
                       <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant py-gutter-sm" data-design-text-token="body-md">
-                        Open day — add an event below to schedule Dec {selectedDay}.
+                        Open day — add an event below to schedule {todayMonthShort} {selectedDay}.
                       </p>
                     ) : (
                       calendarEvents.filter(e => e.day === selectedDay).map(ev => (
@@ -3168,10 +3271,10 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             if (!trimmed) return;
                             setCalendarEvents(prev => [...prev, { id: `ev-${Date.now()}`, day: selectedDay, title: trimmed, time: '15:00', tone: newEventTone }]);
                             setNewEventTitle('');
-                            showToast(`Added "${trimmed}" on Dec ${selectedDay}`);
+                            showToast(`Added "${trimmed}" on ${todayMonthShort} ${selectedDay}`);
                           }
                         }}
-                        placeholder={`Add event for Dec ${selectedDay}...`}
+                        placeholder={`Add event for ${todayMonthShort} ${selectedDay}...`}
                         className="flex-1 min-w-0 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
                       />
                       <button
@@ -3181,7 +3284,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           if (!trimmed) return;
                           setCalendarEvents(prev => [...prev, { id: `ev-${Date.now()}`, day: selectedDay, title: trimmed, time: '15:00', tone: newEventTone }]);
                           setNewEventTitle('');
-                          showToast(`Added "${trimmed}" on Dec ${selectedDay}`);
+                          showToast(`Added "${trimmed}" on ${todayMonthShort} ${selectedDay}`);
                         }}
                         className="px-gutter-md py-gutter-xs rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm cursor-pointer"
                       >
@@ -5427,15 +5530,28 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               { sticker: '🤯', label: 'Too much', phrase: 'Felt overwhelmed by everything piling up today.' },
               { sticker: '💭', label: 'On my mind', phrase: 'Something kept looping in my head today.' },
             ];
-            const WEEK_STICKERS = [
-              { day: 'Monday', short: '21', sticker: dayMoods[21] || '🌿' },
-              { day: 'Tuesday', short: '22', sticker: dayMoods[22] || '🔥' },
-              { day: 'Wednesday', short: '23', sticker: dayMoods[23] || '😊' },
-              { day: 'Thursday', short: '24', sticker: dayMoods[24] || '✨' },
-              { day: 'Friday', short: '25', sticker: dayMoods[25] || '☕' },
-              { day: 'Saturday', short: '26', sticker: selectedStickers[0] || dayMoods[26] || '🎯', isToday: true },
-              { day: 'Sunday', short: '27', sticker: dayMoods[27] || '' },
-            ];
+            const WEEK_STICKERS = currentWeekDates.map(dt => {
+              const dtKey = getDateKey(dt);
+              const dNum = dt.getDate();
+              const isToday = dtKey === todayDateKey;
+              return {
+                dateKey: dtKey,
+                day: dt.toLocaleDateString('en-US', { weekday: 'long' }),
+                short: String(dNum),
+                sticker: isToday ? (selectedStickers[0] || dayMoods[dNum] || '🎯') : (dayMoods[dNum] || ''),
+                isToday,
+              };
+            });
+            const weekRangeLabel = (() => {
+              const first = currentWeekDates[0];
+              const last = currentWeekDates[currentWeekDates.length - 1];
+              const fm = first.toLocaleDateString('en-US', { month: 'short' });
+              const lm = last.toLocaleDateString('en-US', { month: 'short' });
+              return fm === lm ? `${fm} ${first.getDate()} — ${last.getDate()}` : `${fm} ${first.getDate()} — ${lm} ${last.getDate()}`;
+            })();
+            const filteredJournalEntries = journalFilterDateKey
+              ? journalEntries.filter(entry => getEntryDateKey(entry) === journalFilterDateKey)
+              : journalEntries;
             const wordCount = journalInput.trim() ? journalInput.trim().split(/\s+/).length : 0;
             const toggleSticker = (emoji) => {
               setSelectedStickers(prev => {
@@ -5522,7 +5638,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   </div>
                   <div className="flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
                     <span className="text-body-md leading-none" aria-hidden="true">{selectedStickers.join(' ') || '✨'}</span>
-                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Saturday, Dec 26</span>
+                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{todayWeekdayLong}, {todayShortLabel}</span>
                   </div>
                 </header>
 
@@ -5706,7 +5822,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       <div className="flex items-start justify-between gap-gutter-sm">
                         <div className="flex flex-col gap-0.5">
                           <span className="font-label text-label-sm opacity-80" data-design-text-token="label-sm">TODAY&apos;S STICKER CARD</span>
-                          <span className="font-headline text-title-lg" data-design-text-token="title-lg">Saturday, Dec 26</span>
+                          <span className="font-headline text-title-lg" data-design-text-token="title-lg">{todayWeekdayLong}, {todayShortLabel}</span>
                         </div>
                         <span className="px-gutter-sm py-1 rounded-full bg-light-on-primary/15 dark:bg-dark-on-primary-container/15 font-label text-label-sm" data-design-text-token="label-sm">{selectedMood}</span>
                       </div>
@@ -5749,23 +5865,34 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     <section className="p-gutter-lg rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-sm">
                       <div className="flex items-center justify-between gap-gutter-sm">
                         <span className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">This week in stickers</span>
-                        <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Dec 21 — 27</span>
+                        <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{weekRangeLabel}</span>
                       </div>
                       <div className="grid grid-cols-7 gap-1.5">
-                        {WEEK_STICKERS.map(item => (
-                          <div
-                            key={item.day}
-                            className={`flex flex-col items-center gap-1 py-gutter-xs px-1 rounded-lg border ${
-                              item.isToday
-                                ? 'bg-light-surface-variant/60 dark:bg-dark-surface-variant/60 border-light-primary dark:border-dark-primary'
-                                : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant/50 dark:border-dark-outline-variant/50'
-                            }`}
-                          >
-                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">{item.day.slice(0, 3)}</span>
-                            <span className="text-[20px] leading-none h-6 flex items-center justify-center" aria-hidden="true">{item.sticker || '·'}</span>
-                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{item.short}</span>
-                          </div>
-                        ))}
+                        {WEEK_STICKERS.map(item => {
+                          const isFiltered = journalFilterDateKey === item.dateKey;
+                          return (
+                            <button
+                              key={item.dateKey}
+                              type="button"
+                              onClick={() => {
+                                setJournalFilterDateKey(prev => (prev === item.dateKey ? '' : item.dateKey));
+                                setSelectedDateKey(item.dateKey);
+                                setSelectedDay(Number(item.short));
+                              }}
+                              className={`flex flex-col items-center gap-1 py-gutter-xs px-1 rounded-lg border cursor-pointer transition-all ${
+                                isFiltered
+                                  ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-light-primary dark:border-dark-primary'
+                                  : item.isToday
+                                    ? 'bg-light-surface-variant/60 dark:bg-dark-surface-variant/60 border-light-primary dark:border-dark-primary'
+                                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant/50 dark:border-dark-outline-variant/50 hover:border-light-primary dark:hover:border-dark-primary'
+                              }`}
+                            >
+                              <span className={`font-label text-label-sm ${isFiltered ? 'opacity-90' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`} data-design-text-token="label-sm">{item.day.slice(0, 3)}</span>
+                              <span className="text-[20px] leading-none h-6 flex items-center justify-center" aria-hidden="true">{item.sticker || '·'}</span>
+                              <span className={`font-label text-label-sm tabular-nums ${isFiltered ? 'opacity-90' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`} data-design-text-token="label-sm">{item.short}</span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </section>
                   </div>
@@ -5774,12 +5901,23 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 {/* Past Journal Pages Grid */}
                 <section className="flex flex-col gap-gutter-sm">
                   <div className="flex items-center justify-between gap-gutter-sm">
-                    <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Your pages</h2>
-                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{journalEntries.length} saved</span>
+                    <div className="flex items-center gap-gutter-sm">
+                      <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Your pages</h2>
+                      {journalFilterDateKey && (
+                        <button
+                          type="button"
+                          onClick={() => setJournalFilterDateKey('')}
+                          className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary cursor-pointer"
+                        >
+                          Showing {(parseDateKeyLocal(journalFilterDateKey) || now).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ×
+                        </button>
+                      )}
+                    </div>
+                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{filteredJournalEntries.length} saved</span>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
-                    {journalEntries.map(entry => {
+                    {filteredJournalEntries.map(entry => {
                       const entryStickers = entry.stickers && entry.stickers.length ? entry.stickers : ['✨'];
                       const isEditing = editingJournalId === entry.id;
 
