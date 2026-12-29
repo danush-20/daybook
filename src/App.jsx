@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { id: 'projects', label: 'Projects', icon: 'folder_open' },
   { id: 'habits', label: 'Habits & Fitness', icon: 'local_fire_department' },
   { id: 'reading', label: 'Reading', icon: 'menu_book' },
+  { id: 'opensource', label: 'Open Source', icon: 'code' },
   { id: 'journal', label: 'Journal', icon: 'edit_note' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
@@ -333,6 +334,16 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [editBookDraft, setEditBookDraft] = useState({ title: '', author: '', totalPages: '' });
   const [newQuoteText, setNewQuoteText] = useState('');
   const [customPagesInput, setCustomPagesInput] = useState('10');
+  const [openSourceApps, setOpenSourceApps] = useState(() => (Array.isArray(s.openSourceApps) ? s.openSourceApps : []));
+  const [ossNameInput, setOssNameInput] = useState('');
+  const [ossPurposeInput, setOssPurposeInput] = useState('');
+  const [ossLinkInput, setOssLinkInput] = useState('');
+  const [ossStatusInput, setOssStatusInput] = useState('checked');
+  const [ossDescInput, setOssDescInput] = useState('');
+  const [ossUsefulnessInput, setOssUsefulnessInput] = useState('');
+  const [ossFilterStatus, setOssFilterStatus] = useState('all');
+  const [ossSearch, setOssSearch] = useState('');
+  const [editingOssId, setEditingOssId] = useState(null);
 
   const totalPages = 312;
   const waterGoal = 8;
@@ -383,6 +394,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
         claimedBadges,
         books,
         selectedBookId,
+        openSourceApps,
         themeId,
       };
       fetch('/api/profile/state', {
@@ -421,6 +433,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     claimedBadges,
     books,
     selectedBookId,
+    openSourceApps,
     themeId,
   ]);
 
@@ -2980,6 +2993,77 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   </span>
                 </div>
               </section>
+
+              {/* Open Source Tracker Summary */}
+              {(() => {
+                const checkedCount = openSourceApps.filter(a => a.status === 'checked').length;
+                const installedCount = openSourceApps.filter(a => a.status === 'installed').length;
+                const notUsefulCount = openSourceApps.filter(a => a.status === 'not_useful').length;
+                const statusBadge = {
+                  checked: { label: 'Checked', cls: 'bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary' },
+                  installed: { label: 'Installed', cls: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container' },
+                  not_useful: { label: 'Not useful', cls: 'bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant' },
+                };
+                return (
+                  <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
+                    <header className="flex items-center justify-between gap-gutter-sm">
+                      <div className="flex flex-col">
+                        <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Open Source</h2>
+                        <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">{openSourceApps.length} saved tools</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveNav('opensource')}
+                        className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary hover:opacity-90 cursor-pointer shrink-0"
+                      >
+                        <span data-design-text-token="label-sm">Open</span>
+                      </button>
+                    </header>
+
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      <div className="p-gutter-xs rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/50 dark:border-dark-outline-variant/50">
+                        <div className="font-headline text-title-md text-light-primary dark:text-dark-primary tabular-nums">{checkedCount}</div>
+                        <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Checked</div>
+                      </div>
+                      <div className="p-gutter-xs rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/50 dark:border-dark-outline-variant/50">
+                        <div className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums">{installedCount}</div>
+                        <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Installed</div>
+                      </div>
+                      <div className="p-gutter-xs rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/50 dark:border-dark-outline-variant/50">
+                        <div className="font-headline text-title-md text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">{notUsefulCount}</div>
+                        <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Not useful</div>
+                      </div>
+                    </div>
+
+                    {openSourceApps.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setActiveNav('opensource')}
+                        className="w-full py-gutter-sm px-gutter-md rounded-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-dark-primary transition-colors cursor-pointer"
+                      >
+                        Add your first open-source tool →
+                      </button>
+                    ) : (
+                      <div className="flex flex-col divide-y divide-light-outline-variant/50 dark:divide-dark-outline-variant/50">
+                        {openSourceApps.slice(0, 3).map(app => {
+                          const badge = statusBadge[app.status] || statusBadge.checked;
+                          return (
+                            <div key={app.id} className="py-gutter-xs flex items-center justify-between gap-gutter-sm">
+                              <div className="min-w-0 flex flex-col">
+                                <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface truncate">{app.name}</span>
+                                {app.purpose && (
+                                  <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">{app.purpose}</span>
+                                )}
+                              </div>
+                              <span className={`font-label text-label-sm px-2 py-0.5 rounded-full shrink-0 ${badge.cls}`}>{badge.label}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
               </div>
             </div>
           </div>
@@ -3312,13 +3396,13 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
           {/* TASKS & WORK VIEW */}
           {activeNav === 'tasks' && (() => {
-            const taskTags = ['All', 'Deep work', 'Work', 'Planning', 'Inbox', 'Open Source'];
+            const taskTags = ['All', 'Deep work', 'Work', 'Planning', 'Inbox'];
             const filteredTasks = tasks.filter(t => {
               const tagOk = taskFilterTag === 'All' ? t.tag !== 'Open Source' : t.tag === taskFilterTag;
               const doneOk = !hideCompletedTasks || !t.done;
               return tagOk && doneOk;
             });
-            const taskCompletionPct = Math.round((completedTasks / Math.max(tasks.length, 1)) * 100);
+            const taskCompletionPct = Math.round((completedTasks / Math.max(dailyTasks.length, 1)) * 100);
             const inProgressCount = tasks.filter(t => (t.status || (t.done ? 'done' : 'todo')) === 'in_progress').length;
             const todoCount = tasks.filter(t => (t.status || (t.done ? 'done' : 'todo')) === 'todo').length;
 
@@ -3420,7 +3504,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         <option value="Deep work">Deep work</option>
                         <option value="Planning">Planning</option>
                         <option value="Inbox">Inbox</option>
-                        <option value="Open Source">Open Source</option>
                       </select>
                       <select
                         aria-label="Task priority"
@@ -3702,7 +3785,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">By category</span>
                       </div>
                       <div className="flex flex-col gap-gutter-sm">
-                        {['Deep work', 'Work', 'Planning', 'Inbox', 'Open Source'].map(cat => {
+                        {['Deep work', 'Work', 'Planning', 'Inbox'].map(cat => {
                           const count = tasks.filter(t => t.tag === cat).length;
                           const pct = Math.round((count / Math.max(tasks.length, 1)) * 100);
                           return (
@@ -3719,56 +3802,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         })}
                       </div>
                     </section>
-
-                    {/* Open Source Alternatives — Tasks & Work only (hidden from Dashboard) */}
-                    {(() => {
-                      const ossItems = tasks.filter(t => t.tag === 'Open Source');
-                      return (
-                        <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
-                          <div className="flex items-center justify-between gap-gutter-sm">
-                            <div className="flex flex-col min-w-0">
-                              <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Open Source Alternatives</h2>
-                              <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Saved to check out later • hidden from Dashboard</span>
-                            </div>
-                            <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary tabular-nums shrink-0" data-design-text-token="label-sm">
-                              {ossItems.length}
-                            </span>
-                          </div>
-                          {ossItems.length === 0 ? (
-                            <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant text-center py-gutter-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant rounded-md">
-                              Add an item above with the &ldquo;Open Source&rdquo; tag to save it here.
-                            </p>
-                          ) : (
-                            <div className="flex flex-col divide-y divide-light-outline-variant/50 dark:divide-dark-outline-variant/50">
-                              {ossItems.map(item => (
-                                <div key={item.id} className="flex items-center justify-between gap-gutter-sm py-gutter-xs">
-                                  <label className="flex items-center gap-gutter-sm min-w-0 flex-1 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={item.done}
-                                      onChange={() => toggleTask(item.id)}
-                                      className="w-4 h-4 rounded-full border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary focus:ring-light-primary bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shrink-0"
-                                    />
-                                    <span className={`font-body text-body-sm truncate ${item.done ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant' : 'text-light-on-surface dark:text-dark-on-surface'}`}>
-                                      {item.title}
-                                    </span>
-                                  </label>
-                                  <button
-                                    type="button"
-                                    aria-label={`Delete ${item.title}`}
-                                    title="Remove"
-                                    onClick={() => deleteTask(item.id)}
-                                    className="inline-flex items-center justify-center w-6 h-6 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 transition-colors shrink-0"
-                                  >
-                                    <span className="material-symbols-outlined text-[15px]">delete</span>
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </section>
-                      );
-                    })()}
                   </div>
                 </div>
               </div>
@@ -5501,6 +5534,421 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     ))}
                   </div>
                 </section>
+              </div>
+            );
+          })()}
+
+          {/* OPEN SOURCE VIEW */}
+          {activeNav === 'opensource' && (() => {
+            const STATUS_META = {
+              checked: {
+                label: 'Checked',
+                icon: 'visibility',
+                badgeCls: 'bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary',
+              },
+              installed: {
+                label: 'Installed',
+                icon: 'download_done',
+                badgeCls: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+              },
+              not_useful: {
+                label: 'Not useful',
+                icon: 'block',
+                badgeCls: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
+              },
+            };
+
+            const totalOss = openSourceApps.length;
+            const checkedCount = openSourceApps.filter(a => a.status === 'checked').length;
+            const installedCount = openSourceApps.filter(a => a.status === 'installed').length;
+            const notUsefulCount = openSourceApps.filter(a => a.status === 'not_useful').length;
+
+            const normalizedQuery = ossSearch.trim().toLowerCase();
+            const filteredOss = openSourceApps.filter(app => {
+              const statusOk = ossFilterStatus === 'all' || app.status === ossFilterStatus;
+              if (!statusOk) return false;
+              if (!normalizedQuery) return true;
+              return (
+                (app.name || '').toLowerCase().includes(normalizedQuery) ||
+                (app.purpose || '').toLowerCase().includes(normalizedQuery) ||
+                (app.description || '').toLowerCase().includes(normalizedQuery) ||
+                (app.usefulness || '').toLowerCase().includes(normalizedQuery)
+              );
+            });
+
+            function resetOssForm() {
+              setEditingOssId(null);
+              setOssNameInput('');
+              setOssPurposeInput('');
+              setOssLinkInput('');
+              setOssStatusInput('checked');
+              setOssDescInput('');
+              setOssUsefulnessInput('');
+            }
+
+            function handleSaveOss(e) {
+              if (e) e.preventDefault();
+              const name = ossNameInput.trim();
+              if (!name) {
+                showToast('Please enter a name');
+                return;
+              }
+              const rawLink = ossLinkInput.trim();
+              const safeLink = rawLink
+                ? (/^https?:\/\//i.test(rawLink) ? rawLink : `https://${rawLink}`)
+                : '';
+
+              if (editingOssId) {
+                setOpenSourceApps(prev =>
+                  prev.map(app =>
+                    app.id === editingOssId
+                      ? {
+                          ...app,
+                          name,
+                          purpose: ossPurposeInput.trim(),
+                          link: safeLink,
+                          status: ossStatusInput,
+                          description: ossDescInput.trim(),
+                          usefulness: ossUsefulnessInput.trim(),
+                          updatedAt: todayDateKey,
+                        }
+                      : app
+                  )
+                );
+                showToast(`Updated "${name}"`);
+              } else {
+                const newEntry = {
+                  id: `oss-${Date.now()}`,
+                  name,
+                  purpose: ossPurposeInput.trim(),
+                  link: safeLink,
+                  status: ossStatusInput,
+                  description: ossDescInput.trim(),
+                  usefulness: ossUsefulnessInput.trim(),
+                  createdAt: todayDateKey,
+                };
+                setOpenSourceApps(prev => [newEntry, ...prev]);
+                showToast(`Saved "${name}" to Open Source`);
+              }
+              resetOssForm();
+            }
+
+            function handleEditOss(app) {
+              setEditingOssId(app.id);
+              setOssNameInput(app.name || '');
+              setOssPurposeInput(app.purpose || '');
+              setOssLinkInput(app.link || '');
+              setOssStatusInput(app.status || 'checked');
+              setOssDescInput(app.description || '');
+              setOssUsefulnessInput(app.usefulness || '');
+            }
+
+            function handleSetOssStatus(id, nextStatus) {
+              setOpenSourceApps(prev =>
+                prev.map(app => (app.id === id ? { ...app, status: nextStatus, updatedAt: todayDateKey } : app))
+              );
+              showToast(`Marked as ${STATUS_META[nextStatus]?.label || nextStatus}`);
+            }
+
+            function handleDeleteOss(app) {
+              setOpenSourceApps(prev => prev.filter(item => item.id !== app.id));
+              if (editingOssId === app.id) resetOssForm();
+              showToast(`Removed "${app.name}"`);
+            }
+
+            return (
+              <div className="flex flex-col gap-gutter-lg anim-enter">
+                {/* Hero Banner */}
+                <header className="relative overflow-hidden rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-lg shadow-sm">
+                  <svg aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full opacity-35 dark:opacity-20" viewBox="0 0 900 200" preserveAspectRatio="none">
+                    <circle cx="800" cy="40" r="105" className="fill-light-surface-variant dark:fill-dark-surface-variant anim-drift" />
+                    <circle cx="670" cy="180" r="70" className="fill-light-success-container dark:fill-dark-success-container anim-drift-reverse" />
+                  </svg>
+
+                  <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-lg">
+                    <div className="flex flex-col gap-gutter-xs max-w-xl">
+                      <span className="inline-flex w-fit items-center gap-1.5 px-gutter-sm py-0.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm">
+                        <span className="material-symbols-outlined text-[14px]">code</span>
+                        OPEN SOURCE LIBRARY
+                      </span>
+                      <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface">
+                        Open Source
+                      </h1>
+                      <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        Track tools you discover — their purpose, what they do, how useful they are, and whether you checked, installed, or skipped them.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm shrink-0">
+                      {[
+                        { label: 'Total', value: totalOss, tone: 'text-light-on-surface dark:text-dark-on-surface' },
+                        { label: 'Checked', value: checkedCount, tone: 'text-light-primary dark:text-dark-primary' },
+                        { label: 'Installed', value: installedCount, tone: 'text-light-success dark:text-dark-success' },
+                        { label: 'Not useful', value: notUsefulCount, tone: 'text-light-on-surface-variant dark:text-dark-on-surface-variant' },
+                      ].map(stat => (
+                        <div
+                          key={stat.label}
+                          className="px-gutter-md py-gutter-sm rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-center min-w-[84px]"
+                        >
+                          <div className={`font-headline text-headline-md tabular-nums ${stat.tone}`}>{stat.value}</div>
+                          <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{stat.label}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </header>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+                  {/* Add / Edit Form */}
+                  <form
+                    onSubmit={handleSaveOss}
+                    className="lg:col-span-5 p-gutter-lg rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md"
+                  >
+                    <div className="flex items-center justify-between gap-gutter-sm">
+                      <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                        {editingOssId ? 'Edit tool' : 'Add tool'}
+                      </h2>
+                      {editingOssId && (
+                        <button
+                          type="button"
+                          onClick={resetOssForm}
+                          className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Name *</label>
+                      <input
+                        type="text"
+                        value={ossNameInput}
+                        onChange={e => setOssNameInput(e.target.value)}
+                        placeholder="e.g. Excalidraw, Obsidian, Syncthing"
+                        className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Purpose</label>
+                      <input
+                        type="text"
+                        value={ossPurposeInput}
+                        onChange={e => setOssPurposeInput(e.target.value)}
+                        placeholder="e.g. Whiteboard & diagrams"
+                        className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Link (optional)</label>
+                      <input
+                        type="text"
+                        value={ossLinkInput}
+                        onChange={e => setOssLinkInput(e.target.value)}
+                        placeholder="https://github.com/..."
+                        className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Status</label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {Object.entries(STATUS_META).map(([key, meta]) => {
+                          const active = ossStatusInput === key;
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setOssStatusInput(key)}
+                              className={`inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full font-label text-label-sm border transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-light-primary dark:border-dark-primary'
+                                  : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-dark-primary'
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-[14px]">{meta.icon}</span>
+                              {meta.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">What it does</label>
+                      <textarea
+                        rows={3}
+                        value={ossDescInput}
+                        onChange={e => setOssDescInput(e.target.value)}
+                        placeholder="Describe what this tool does..."
+                        className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary resize-y"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">How useful it is</label>
+                      <textarea
+                        rows={2}
+                        value={ossUsefulnessInput}
+                        onChange={e => setOssUsefulnessInput(e.target.value)}
+                        placeholder="Notes on whether it fits your workflow..."
+                        className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary resize-y"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center gap-1.5 px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md hover:opacity-95 transition-opacity cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">{editingOssId ? 'save' : 'add'}</span>
+                      {editingOssId ? 'Save changes' : 'Save tool'}
+                    </button>
+                  </form>
+
+                  {/* Saved Open Source Tools List */}
+                  <div className="lg:col-span-7 flex flex-col gap-gutter-md">
+                    {/* Filter & Search Bar */}
+                    <div className="p-gutter-sm rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+                      <div className="flex flex-wrap items-center gap-1">
+                        {[
+                          { key: 'all', label: `All (${totalOss})` },
+                          { key: 'checked', label: `Checked (${checkedCount})` },
+                          { key: 'installed', label: `Installed (${installedCount})` },
+                          { key: 'not_useful', label: `Not useful (${notUsefulCount})` },
+                        ].map(tab => (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => setOssFilterStatus(tab.key)}
+                            className={`px-gutter-sm py-1 rounded-full font-label text-label-sm transition-all cursor-pointer ${
+                              ossFilterStatus === tab.key
+                                ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="text"
+                        value={ossSearch}
+                        onChange={e => setOssSearch(e.target.value)}
+                        placeholder="Search tools..."
+                        className="min-w-[160px] flex-1 sm:flex-none rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-1 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+                      />
+                    </div>
+
+                    {filteredOss.length === 0 ? (
+                      <div className="p-gutter-xl rounded-xl border border-dashed border-light-outline-variant dark:border-dark-outline-variant text-center flex flex-col items-center gap-gutter-xs">
+                        <span className="material-symbols-outlined text-[32px] text-light-on-surface-variant dark:text-dark-on-surface-variant">code</span>
+                        <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          {openSourceApps.length === 0
+                            ? 'No open-source tools saved yet. Add one using the form.'
+                            : 'No tools match the current filter.'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-gutter-md">
+                        {filteredOss.map(app => {
+                          const meta = STATUS_META[app.status] || STATUS_META.checked;
+                          return (
+                            <article
+                              key={app.id}
+                              className="p-gutter-lg rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-sm"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-gutter-sm">
+                                <div className="flex flex-col min-w-0">
+                                  <div className="flex flex-wrap items-center gap-gutter-xs">
+                                    <h3 className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface">{app.name}</h3>
+                                    <span className={`inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-full font-label text-label-sm ${meta.badgeCls}`}>
+                                      <span className="material-symbols-outlined text-[13px]">{meta.icon}</span>
+                                      {meta.label}
+                                    </span>
+                                  </div>
+                                  {app.purpose && (
+                                    <span className="font-label text-label-sm text-light-primary dark:text-dark-primary mt-0.5">{app.purpose}</span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {app.link && (
+                                    <a
+                                      href={app.link}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      aria-label={`Open ${app.name}`}
+                                      className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-primary dark:text-dark-primary hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors"
+                                    >
+                                      <span className="material-symbols-outlined text-[14px]">open_in_new</span>
+                                      Link
+                                    </a>
+                                  )}
+                                  <button
+                                    type="button"
+                                    aria-label={`Edit ${app.name}`}
+                                    onClick={() => handleEditOss(app)}
+                                    className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+                                  >
+                                    <span className="material-symbols-outlined text-[16px]">edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Delete ${app.name}`}
+                                    onClick={() => handleDeleteOss(app)}
+                                    className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 cursor-pointer"
+                                  >
+                                    <span className="material-symbols-outlined text-[16px]">delete</span>
+                                  </button>
+                                </div>
+                              </div>
+
+                              {app.description && (
+                                <div className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/40 dark:border-dark-outline-variant/40">
+                                  <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mb-0.5">What it does</div>
+                                  <p className="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface whitespace-pre-wrap">{app.description}</p>
+                                </div>
+                              )}
+
+                              {app.usefulness && (
+                                <div className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/40 dark:border-dark-outline-variant/40">
+                                  <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mb-0.5">How useful it is</div>
+                                  <p className="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface whitespace-pre-wrap">{app.usefulness}</p>
+                                </div>
+                              )}
+
+                              {/* One-click Status Switcher */}
+                              <div className="pt-gutter-xs border-t border-light-outline-variant/40 dark:border-dark-outline-variant/40 flex flex-wrap items-center justify-between gap-gutter-xs">
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {Object.entries(STATUS_META).map(([key, sm]) => (
+                                    <button
+                                      key={key}
+                                      type="button"
+                                      onClick={() => handleSetOssStatus(app.id, key)}
+                                      className={`px-2 py-0.5 rounded-full font-label text-label-sm transition-colors cursor-pointer ${
+                                        app.status === key
+                                          ? sm.badgeCls
+                                          : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
+                                      }`}
+                                    >
+                                      {sm.label}
+                                    </button>
+                                  ))}
+                                </div>
+                                {app.createdAt && (
+                                  <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                                    {app.createdAt}
+                                  </span>
+                                )}
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
             );
           })()}
