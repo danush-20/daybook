@@ -2422,6 +2422,19 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
                       <span data-design-text-token="label-sm">Move to {otherDay}</span>
                     </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${activeBlock.title}`}
+                      onClick={() => {
+                        setTimeline(prev => prev.filter(b => b.id !== activeBlock.id));
+                        setSelectedBlockId(null);
+                        showToast(`Deleted "${activeBlock.title}"`);
+                      }}
+                      className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-label text-label-sm transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">delete</span>
+                      <span data-design-text-token="label-sm">Delete</span>
+                    </button>
                   </div>
                 </div>
               );
