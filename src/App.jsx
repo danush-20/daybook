@@ -338,12 +338,13 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [ossNameInput, setOssNameInput] = useState('');
   const [ossPurposeInput, setOssPurposeInput] = useState('');
   const [ossLinkInput, setOssLinkInput] = useState('');
-  const [ossStatusInput, setOssStatusInput] = useState('checked');
+  const [ossStatusInput, setOssStatusInput] = useState('pending');
   const [ossDescInput, setOssDescInput] = useState('');
-  const [ossUsefulnessInput, setOssUsefulnessInput] = useState('');
   const [ossFilterStatus, setOssFilterStatus] = useState('all');
   const [ossSearch, setOssSearch] = useState('');
   const [editingOssId, setEditingOssId] = useState(null);
+  const [notUsefulPromptId, setNotUsefulPromptId] = useState(null);
+  const [notUsefulDraftDesc, setNotUsefulDraftDesc] = useState('');
 
   const totalPages = 312;
   const waterGoal = 8;
@@ -2996,10 +2997,12 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
               {/* Open Source Tracker Summary */}
               {(() => {
+                const pendingCount = openSourceApps.filter(a => a.status === 'pending').length;
                 const checkedCount = openSourceApps.filter(a => a.status === 'checked').length;
                 const installedCount = openSourceApps.filter(a => a.status === 'installed').length;
                 const notUsefulCount = openSourceApps.filter(a => a.status === 'not_useful').length;
                 const statusBadge = {
+                  pending: { label: 'To check', cls: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container' },
                   checked: { label: 'Checked', cls: 'bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary' },
                   installed: { label: 'Installed', cls: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container' },
                   not_useful: { label: 'Not useful', cls: 'bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant' },
@@ -3020,7 +3023,11 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       </button>
                     </header>
 
-                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center">
+                      <div className="p-gutter-xs rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/50 dark:border-dark-outline-variant/50">
+                        <div className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums">{pendingCount}</div>
+                        <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">To check</div>
+                      </div>
                       <div className="p-gutter-xs rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/50 dark:border-dark-outline-variant/50">
                         <div className="font-headline text-title-md text-light-primary dark:text-dark-primary tabular-nums">{checkedCount}</div>
                         <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Checked</div>
@@ -5541,6 +5548,11 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
           {/* OPEN SOURCE VIEW */}
           {activeNav === 'opensource' && (() => {
             const STATUS_META = {
+              pending: {
+                label: 'To check',
+                icon: 'schedule',
+                badgeCls: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container',
+              },
               checked: {
                 label: 'Checked',
                 icon: 'visibility',
@@ -5559,6 +5571,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             };
 
             const totalOss = openSourceApps.length;
+            const pendingCount = openSourceApps.filter(a => a.status === 'pending').length;
             const checkedCount = openSourceApps.filter(a => a.status === 'checked').length;
             const installedCount = openSourceApps.filter(a => a.status === 'installed').length;
             const notUsefulCount = openSourceApps.filter(a => a.status === 'not_useful').length;
@@ -5571,8 +5584,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               return (
                 (app.name || '').toLowerCase().includes(normalizedQuery) ||
                 (app.purpose || '').toLowerCase().includes(normalizedQuery) ||
-                (app.description || '').toLowerCase().includes(normalizedQuery) ||
-                (app.usefulness || '').toLowerCase().includes(normalizedQuery)
+                (app.description || '').toLowerCase().includes(normalizedQuery)
               );
             });
 
@@ -5581,9 +5593,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               setOssNameInput('');
               setOssPurposeInput('');
               setOssLinkInput('');
-              setOssStatusInput('checked');
+              setOssStatusInput('pending');
               setOssDescInput('');
-              setOssUsefulnessInput('');
             }
 
             function handleSaveOss(e) {
@@ -5597,6 +5608,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               const safeLink = rawLink
                 ? (/^https?:\/\//i.test(rawLink) ? rawLink : `https://${rawLink}`)
                 : '';
+              const description = ossStatusInput === 'not_useful' ? ossDescInput.trim() : '';
 
               if (editingOssId) {
                 setOpenSourceApps(prev =>
@@ -5608,8 +5620,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           purpose: ossPurposeInput.trim(),
                           link: safeLink,
                           status: ossStatusInput,
-                          description: ossDescInput.trim(),
-                          usefulness: ossUsefulnessInput.trim(),
+                          description,
                           updatedAt: todayDateKey,
                         }
                       : app
@@ -5623,8 +5634,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   purpose: ossPurposeInput.trim(),
                   link: safeLink,
                   status: ossStatusInput,
-                  description: ossDescInput.trim(),
-                  usefulness: ossUsefulnessInput.trim(),
+                  description,
                   createdAt: todayDateKey,
                 };
                 setOpenSourceApps(prev => [newEntry, ...prev]);
@@ -5638,16 +5648,47 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               setOssNameInput(app.name || '');
               setOssPurposeInput(app.purpose || '');
               setOssLinkInput(app.link || '');
-              setOssStatusInput(app.status || 'checked');
+              setOssStatusInput(app.status || 'pending');
               setOssDescInput(app.description || '');
-              setOssUsefulnessInput(app.usefulness || '');
             }
 
-            function handleSetOssStatus(id, nextStatus) {
+            function handleSetOssStatus(app, nextStatus) {
+              if (nextStatus === 'not_useful' && app.status !== 'not_useful') {
+                setNotUsefulPromptId(app.id);
+                setNotUsefulDraftDesc(app.description || '');
+                return;
+              }
+              if (notUsefulPromptId === app.id) {
+                setNotUsefulPromptId(null);
+                setNotUsefulDraftDesc('');
+              }
               setOpenSourceApps(prev =>
-                prev.map(app => (app.id === id ? { ...app, status: nextStatus, updatedAt: todayDateKey } : app))
+                prev.map(item =>
+                  item.id === app.id
+                    ? {
+                        ...item,
+                        status: nextStatus,
+                        description: nextStatus === 'not_useful' ? item.description : '',
+                        updatedAt: todayDateKey,
+                      }
+                    : item
+                )
               );
               showToast(`Marked as ${STATUS_META[nextStatus]?.label || nextStatus}`);
+            }
+
+            function handleConfirmNotUseful(app) {
+              const desc = notUsefulDraftDesc.trim();
+              setOpenSourceApps(prev =>
+                prev.map(item =>
+                  item.id === app.id
+                    ? { ...item, status: 'not_useful', description: desc, updatedAt: todayDateKey }
+                    : item
+                )
+              );
+              setNotUsefulPromptId(null);
+              setNotUsefulDraftDesc('');
+              showToast(`Moved "${app.name}" to Not useful`);
             }
 
             function handleDeleteOss(app) {
@@ -5681,7 +5722,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm shrink-0">
                       {[
-                        { label: 'Total', value: totalOss, tone: 'text-light-on-surface dark:text-dark-on-surface' },
+                        { label: 'To check', value: pendingCount, tone: 'text-light-on-surface dark:text-dark-on-surface' },
                         { label: 'Checked', value: checkedCount, tone: 'text-light-primary dark:text-dark-primary' },
                         { label: 'Installed', value: installedCount, tone: 'text-light-success dark:text-dark-success' },
                         { label: 'Not useful', value: notUsefulCount, tone: 'text-light-on-surface-variant dark:text-dark-on-surface-variant' },
@@ -5776,27 +5817,18 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       </div>
                     </div>
 
-                    <div className="flex flex-col gap-1">
-                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">What it does</label>
-                      <textarea
-                        rows={3}
-                        value={ossDescInput}
-                        onChange={e => setOssDescInput(e.target.value)}
-                        placeholder="Describe what this tool does..."
-                        className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary resize-y"
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-1">
-                      <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">How useful it is</label>
-                      <textarea
-                        rows={2}
-                        value={ossUsefulnessInput}
-                        onChange={e => setOssUsefulnessInput(e.target.value)}
-                        placeholder="Notes on whether it fits your workflow..."
-                        className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary resize-y"
-                      />
-                    </div>
+                    {ossStatusInput === 'not_useful' && (
+                      <div className="flex flex-col gap-1">
+                        <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">What it does</label>
+                        <textarea
+                          rows={3}
+                          value={ossDescInput}
+                          onChange={e => setOssDescInput(e.target.value)}
+                          placeholder="Describe what this tool does and why it wasn't useful..."
+                          className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary resize-y"
+                        />
+                      </div>
+                    )}
 
                     <button
                       type="submit"
@@ -5814,6 +5846,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       <div className="flex flex-wrap items-center gap-1">
                         {[
                           { key: 'all', label: `All (${totalOss})` },
+                          { key: 'pending', label: `To check (${pendingCount})` },
                           { key: 'checked', label: `Checked (${checkedCount})` },
                           { key: 'installed', label: `Installed (${installedCount})` },
                           { key: 'not_useful', label: `Not useful (${notUsefulCount})` },
@@ -5904,17 +5937,45 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                                 </div>
                               </div>
 
-                              {app.description && (
+                              {app.status === 'not_useful' && app.description && (
                                 <div className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/40 dark:border-dark-outline-variant/40">
                                   <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mb-0.5">What it does</div>
                                   <p className="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface whitespace-pre-wrap">{app.description}</p>
                                 </div>
                               )}
 
-                              {app.usefulness && (
-                                <div className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/40 dark:border-dark-outline-variant/40">
-                                  <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mb-0.5">How useful it is</div>
-                                  <p className="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface whitespace-pre-wrap">{app.usefulness}</p>
+                              {notUsefulPromptId === app.id && (
+                                <div className="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-error/40 dark:border-dark-error/40 flex flex-col gap-gutter-xs">
+                                  <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                    Describe what it does before moving to Not useful
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    autoFocus
+                                    value={notUsefulDraftDesc}
+                                    onChange={e => setNotUsefulDraftDesc(e.target.value)}
+                                    placeholder="What does this tool do?"
+                                    className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low px-gutter-sm py-gutter-xs font-body text-body-sm text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary resize-y"
+                                  />
+                                  <div className="flex items-center justify-end gap-gutter-xs">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setNotUsefulPromptId(null);
+                                        setNotUsefulDraftDesc('');
+                                      }}
+                                      className="px-gutter-sm py-1 rounded-full font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleConfirmNotUseful(app)}
+                                      className="px-gutter-sm py-1 rounded-full bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-label text-label-sm cursor-pointer"
+                                    >
+                                      Move to Not useful
+                                    </button>
+                                  </div>
                                 </div>
                               )}
 
@@ -5925,7 +5986,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                                     <button
                                       key={key}
                                       type="button"
-                                      onClick={() => handleSetOssStatus(app.id, key)}
+                                      onClick={() => handleSetOssStatus(app, key)}
                                       className={`px-2 py-0.5 rounded-full font-label text-label-sm transition-colors cursor-pointer ${
                                         app.status === key
                                           ? sm.badgeCls
