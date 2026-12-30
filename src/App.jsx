@@ -620,53 +620,55 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     showToast(`Added "${name}" to Study Progress`);
   }
 
-  function logStudyPoints(topicId, points) {
-    const todayKey = getTodayDateKey();
+  function logStudyPoints(topicId, points, targetDateKey = selectedDateKey) {
+    const key = targetDateKey || todayDateKey;
+    const isToday = key === todayDateKey;
     const score = Math.max(1, Math.min(10, Number(points)));
     const target = studyTopics.find(t => t.id === topicId);
     if (!target) return;
     const logs = Array.isArray(target.logs) ? target.logs : [];
-    const existing = logs.find(l => l.date === todayKey);
+    const existing = logs.find(l => l.date === key);
 
-    // Clicking the same feedback score again removes today's feedback
+    // Clicking the same feedback score again removes that day's feedback
     if (existing && Number(existing.points) === score) {
       setStudyTopics(prev =>
         prev.map(t =>
-          t.id === topicId ? { ...t, logs: (t.logs || []).filter(l => l.date !== todayKey) } : t
+          t.id === topicId ? { ...t, logs: (t.logs || []).filter(l => l.date !== key) } : t
         )
       );
-      syncStudyLinkedItems(topicId, false);
-      showToast(`Removed today's ${score}/10 feedback for ${target.name}`);
+      if (isToday) syncStudyLinkedItems(topicId, false);
+      showToast(`Removed ${score}/10 feedback for ${target.name}`);
       return;
     }
 
     const nextLogs = existing
-      ? logs.map(l => (l.date === todayKey ? { ...l, points: score } : l))
-      : [...logs, { date: todayKey, points: score }];
+      ? logs.map(l => (l.date === key ? { ...l, points: score } : l))
+      : [...logs, { date: key, points: score }];
 
     setStudyTopics(prev =>
       prev.map(t => (t.id === topicId ? { ...t, logs: nextLogs } : t))
     );
-    syncStudyLinkedItems(topicId, true);
+    if (isToday) syncStudyLinkedItems(topicId, true);
     showToast(
       existing
         ? `Updated ${target.name}: ${score}/10`
-        : `Logged +1 day for ${target.name}: ${score}/10`
+        : `Logged ${target.name}: ${score}/10`
     );
   }
 
-  function removeStudyToday(topicId) {
-    const todayKey = getTodayDateKey();
+  function removeStudyToday(topicId, targetDateKey = selectedDateKey) {
+    const key = targetDateKey || todayDateKey;
+    const isToday = key === todayDateKey;
     const target = studyTopics.find(t => t.id === topicId);
     setStudyTopics(prev =>
       prev.map(topic => {
         if (topic.id !== topicId) return topic;
-        const nextLogs = (topic.logs || []).filter(l => l.date !== todayKey);
+        const nextLogs = (topic.logs || []).filter(l => l.date !== key);
         return { ...topic, logs: nextLogs };
       })
     );
-    syncStudyLinkedItems(topicId, false);
-    if (target) showToast(`Cleared today's log for ${target.name}`);
+    if (isToday) syncStudyLinkedItems(topicId, false);
+    if (target) showToast(`Cleared log for ${target.name}`);
   }
 
   function isStudyScheduledForToday(topic, weekday = now.getDay()) {
@@ -1042,18 +1044,18 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     showToast('Study topic removed');
   }
 
-  function renderStudyProgressCard() {
-    const todayKey = todayDateKey;
-    const todayLogs = studyTopics
-      .map(st => (st.logs || []).find(l => l.date === todayKey))
+  function renderStudySummaryWidget() {
+    const activeKey = selectedDateKey || todayDateKey;
+    const isTodaySelected = activeKey === todayDateKey;
+    const activeLogs = studyTopics
+      .map(st => (st.logs || []).find(l => l.date === activeKey))
       .filter(Boolean);
-    const doneCount = todayLogs.length;
-    const studyTodayPct = studyTopics.length > 0 ? Math.round((doneCount / studyTopics.length) * 100) : 0;
-    const todayAvg = todayLogs.length > 0
-      ? (todayLogs.reduce((sum, l) => sum + (Number(l.points) || 0), 0) / todayLogs.length).toFixed(1)
+    const doneCount = activeLogs.length;
+    const studyPct = studyTopics.length > 0 ? Math.round((doneCount / studyTopics.length) * 100) : 0;
+    const avgScore = activeLogs.length > 0
+      ? (activeLogs.reduce((sum, l) => sum + (Number(l.points) || 0), 0) / activeLogs.length).toFixed(1)
       : '—';
 
-    // Consecutive days with at least one study topic logged
     let studyStreak = 0;
     if (studyTopics.length > 0) {
       const cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -1077,11 +1079,96 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
       const count = studyTopics.filter(st => (st.logs || []).some(l => l.date === key)).length;
       return {
         key,
+        dt,
         label: dt.toLocaleDateString('en-US', { weekday: 'narrow' }),
         count,
-        isToday: key === todayKey,
+        isToday: key === todayDateKey,
+        isSelected: key === activeKey,
       };
     });
+
+    return (
+      <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-sm anim-enter">
+        <header className="flex items-center justify-between gap-gutter-sm">
+          <div className="flex flex-col">
+            <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Study summary</h2>
+            <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">
+              {isTodaySelected ? 'Tap a day below to view or record logs' : `Viewing ${viewedDateLabel}`}
+            </span>
+          </div>
+          <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary tabular-nums shrink-0" data-design-text-token="label-sm">
+            {doneCount}/{studyTopics.length}
+          </span>
+        </header>
+
+        <div className="grid grid-cols-3 gap-1.5 text-center">
+          <div className="p-gutter-xs rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/50 dark:border-dark-outline-variant/50">
+            <div className="font-headline text-title-md text-light-primary dark:text-dark-primary tabular-nums">{studyPct}%</div>
+            <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{isTodaySelected ? 'Today' : 'Day'}</div>
+          </div>
+          <div className="p-gutter-xs rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/50 dark:border-dark-outline-variant/50">
+            <div className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums">{avgScore === '—' ? '—' : `${avgScore}/10`}</div>
+            <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Avg score</div>
+          </div>
+          <div className="p-gutter-xs rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/50 dark:border-dark-outline-variant/50">
+            <div className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums">{studyStreak}d</div>
+            <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Streak</div>
+          </div>
+        </div>
+
+        <div className="w-full h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+          <div
+            className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill"
+            style={{ width: `${studyPct}%` }}
+          ></div>
+        </div>
+
+        <div className="flex items-center justify-between gap-1.5 pt-0.5">
+          {weekDots.map(dot => {
+            const allDone = studyTopics.length > 0 && dot.count >= studyTopics.length;
+            const someDone = dot.count > 0 && !allDone;
+            return (
+              <button
+                key={dot.key}
+                type="button"
+                onClick={() => {
+                  setSelectedDateKey(dot.key);
+                  setSelectedDay(dot.dt.getDate());
+                  setSelectedWeekDay((dot.dt.getDay() + 6) % 7);
+                  setSelectedMomentumDay(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dot.dt.getDay()]);
+                  if (dot.key === todayDateKey) setTimelineDay('Today');
+                  else if (dot.key === tomorrowDateKey) setTimelineDay('Tomorrow');
+                  else setTimelineDay(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dot.dt.getDay()]);
+                }}
+                title={`${dot.key}: ${dot.count}/${studyTopics.length} logged`}
+                className="flex flex-col items-center gap-1 flex-1 cursor-pointer"
+              >
+                <span className={`font-label text-label-sm leading-none ${dot.isSelected ? 'text-light-primary dark:text-dark-primary font-semibold' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`}>
+                  {dot.label}
+                </span>
+                <span
+                  className={`w-7 h-7 rounded-md flex items-center justify-center font-label text-label-sm tabular-nums transition-all ${
+                    allDone
+                      ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                      : someDone
+                        ? 'bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary'
+                        : 'bg-light-surface-container-high dark:bg-dark-surface-container-highest text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                  } ${dot.isSelected ? 'ring-2 ring-light-primary dark:ring-dark-primary' : dot.isToday ? 'ring-1 ring-light-outline dark:ring-dark-outline' : ''}`}
+                >
+                  {dot.count > 0 ? dot.count : ''}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
+
+  function renderStudyProgressCard() {
+    const todayKey = selectedDateKey || todayDateKey;
+    const isTodaySelected = todayKey === todayDateKey;
+    const doneCount = studyTopics.filter(st => (st.logs || []).some(l => l.date === todayKey)).length;
 
     return (
       <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
@@ -1092,63 +1179,15 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             </span>
             <div className="flex flex-col min-w-0">
               <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-lg">Study Progress</h2>
-              <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate" data-design-text-token="body-sm">Resets daily • past logs saved</span>
+              <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate" data-design-text-token="body-sm">
+                {isTodaySelected ? 'Resets daily • past logs saved' : `Recording for ${viewedDateLabel}`}
+              </span>
             </div>
           </div>
           <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container tabular-nums shrink-0" data-design-text-token="label-sm">
-            {doneCount}/{studyTopics.length} today
+            {doneCount}/{studyTopics.length} {isTodaySelected ? 'today' : 'logged'}
           </span>
         </header>
-
-        {/* Daily Study Summary Widget */}
-        <div className="p-gutter-sm rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-col gap-gutter-sm">
-          <div className="grid grid-cols-3 gap-1.5 text-center">
-            <div className="p-1.5 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/40 dark:border-dark-outline-variant/40">
-              <div className="font-headline text-title-md text-light-primary dark:text-dark-primary tabular-nums">{studyTodayPct}%</div>
-              <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Today</div>
-            </div>
-            <div className="p-1.5 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/40 dark:border-dark-outline-variant/40">
-              <div className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums">{todayAvg === '—' ? '—' : `${todayAvg}/10`}</div>
-              <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Avg score</div>
-            </div>
-            <div className="p-1.5 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/40 dark:border-dark-outline-variant/40">
-              <div className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums">{studyStreak}d</div>
-              <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Streak</div>
-            </div>
-          </div>
-
-          <div className="w-full h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
-            <div
-              className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-progress-fill"
-              style={{ width: `${studyTodayPct}%` }}
-            ></div>
-          </div>
-
-          <div className="flex items-center justify-between gap-1 pt-0.5">
-            {weekDots.map(dot => {
-              const allDone = studyTopics.length > 0 && dot.count >= studyTopics.length;
-              const someDone = dot.count > 0 && !allDone;
-              return (
-                <div key={dot.key} className="flex flex-col items-center gap-0.5 flex-1" title={`${dot.key}: ${dot.count}/${studyTopics.length} logged`}>
-                  <span className={`font-label text-label-sm leading-none ${dot.isToday ? 'text-light-primary dark:text-dark-primary font-semibold' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`}>
-                    {dot.label}
-                  </span>
-                  <span
-                    className={`w-5 h-5 rounded-sm flex items-center justify-center font-label text-label-sm tabular-nums ${
-                      allDone
-                        ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
-                        : someDone
-                          ? 'bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary'
-                          : 'bg-light-surface-container-high dark:bg-dark-surface-container-highest'
-                    } ${dot.isToday ? 'ring-1 ring-light-primary dark:ring-dark-primary' : ''}`}
-                  >
-                    {dot.count > 0 ? dot.count : ''}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
 
         <form onSubmit={handleAddStudyTopic} className="flex items-center gap-gutter-xs px-gutter-sm py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors">
           <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">add</span>
@@ -1220,7 +1259,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         <span className="material-symbols-outlined text-[14px]">
                           {todayLog ? 'check_circle' : 'add'}
                         </span>
-                        <span>{todayLog ? `${todayScore}/10` : '+1 day'}</span>
+                        <span>{todayLog ? `${todayScore}/10` : 'Log day'}</span>
                       </button>
 
                       <button
@@ -1267,7 +1306,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             <button
                               key={pt}
                               type="button"
-                              onClick={() => logStudyPoints(topic.id, pt)}
+                              onClick={() => logStudyPoints(topic.id, pt, todayKey)}
                               title={active ? 'Tap again to remove feedback' : `Log ${pt}/10`}
                               className={`h-8 rounded-md text-[12px] font-label tabular-nums transition-all ${
                                 active
@@ -2984,15 +3023,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 );
               })()}
             </div>
+
+            {/* Standalone Study Summary Widget below Today's priorities */}
+            <div className="order-4 lg:order-none">
+              {renderStudySummaryWidget()}
             </div>
 
-            {/* Right Column: Study Progress + Quick Reflection & Mood + Habits */}
-            <div className="contents lg:col-span-5 lg:flex lg:flex-col lg:gap-gutter-lg">
-              <div className="order-2 lg:order-none">
-                {renderStudyProgressCard()}
-              </div>
-              <div className="order-4 lg:order-none flex flex-col gap-gutter-lg">
-              <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
+            {/* Daily reflection (fills bottom space in tablet landscape) */}
+            <section className="order-5 lg:order-none p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
                 <header className="flex items-center justify-between gap-gutter-sm">
                   <div className="flex flex-col">
                     <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-lg">Daily reflection</h2>
@@ -3076,6 +3114,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   </div>
                 )}
               </section>
+            </div>
+
+            {/* Right Column: Study Progress + Open Source */}
+            <div className="contents lg:col-span-5 lg:flex lg:flex-col lg:gap-gutter-lg">
+              <div className="order-2 lg:order-none">
+                {renderStudyProgressCard()}
+              </div>
+              <div className="order-6 lg:order-none flex flex-col gap-gutter-lg">
 
               {/* Open Source Tracker Summary */}
               {(() => {
