@@ -287,6 +287,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [taskViewMode, setTaskViewMode] = useState('list');
   const [taskFilterTag, setTaskFilterTag] = useState('All');
   const [hideCompletedTasks, setHideCompletedTasks] = useState(false);
+  const [hideCompletedPriorities, setHideCompletedPriorities] = useState(false);
   const [newTaskTag, setNewTaskTag] = useState('Work');
   const [newTaskPriority, setNewTaskPriority] = useState('High');
   const [workTaskInput, setWorkTaskInput] = useState('');
@@ -515,6 +516,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
   const timeString = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
   const todayDateKey = getDateKey(now);
+  const tomorrowDateKey = getDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
   const todayYear = now.getFullYear();
   const todayMonth = now.getMonth();
   const todayDayNum = now.getDate();
@@ -766,6 +768,15 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
       setHabits(prev => prev.map(h => ({ ...h, done: false })));
       setStreakCheckedInToday(false);
 
+      // Pin any legacy timeline blocks to the day they belonged to so they never carry over automatically
+      setTimeline(prev =>
+        prev.map(b => {
+          if (b.dateKey) return b;
+          const pinnedKey = b.day === 'Tomorrow' ? todayDateKey : inferredPrevDate;
+          return { ...b, dateKey: pinnedKey, day: pinnedKey === todayDateKey ? 'Today' : b.day };
+        })
+      );
+
       // Keep active streak only if the last check-in was yesterday (or today); otherwise reset to 0
       const effectiveLastStreak = lastStreakDate || (streakCheckedInToday ? inferredPrevDate : '');
       const streakGapDays = effectiveLastStreak ? getDateDiffDays(effectiveLastStreak, todayDateKey) : Infinity;
@@ -815,6 +826,21 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
     setLastDailyResetDate(todayDateKey);
   }, [todayDateKey, lastDailyResetDate]);
+
+  // Ensure every timeline block has a real calendar dateKey so it stays pinned to its day
+  useEffect(() => {
+    const hasMissingDateKey = timeline.some(b => !b.dateKey);
+    if (!hasMissingDateKey) return;
+    setTimeline(prev =>
+      prev.map(b => {
+        if (b.dateKey) return b;
+        return {
+          ...b,
+          dateKey: b.day === 'Tomorrow' ? tomorrowDateKey : todayDateKey,
+        };
+      })
+    );
+  }, [timeline, todayDateKey, tomorrowDateKey]);
 
   // Keep today's live snapshot saved in dailyHistory so history & heatmaps stay accurate
   useEffect(() => {
@@ -964,9 +990,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   }
 
   function addStudyToYourDay(topic, lane = 'Afternoon') {
-    const existing = timeline.find(b => b.studyTopicId === topic.id && b.day === timelineDay);
+    const existing = timeline.find(b => b.studyTopicId === topic.id && (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay));
     if (existing) {
-      setTimeline(prev => prev.filter(b => !(b.studyTopicId === topic.id && b.day === timelineDay)));
+      setTimeline(prev => prev.filter(b => b.id !== existing.id));
       showToast(`Removed "Study: ${topic.name}" from ${timelineDay}`);
       return;
     }
@@ -976,9 +1002,10 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     setTimeline(prev => [
       ...prev,
       {
-        id: `b-st-${topic.id}-${timelineDay}`,
+        id: `b-st-${topic.id}-${selectedDateKey}`,
         studyTopicId: topic.id,
         day: timelineDay,
+        dateKey: selectedDateKey,
         lane,
         title: `Study: ${topic.name}`,
         start: defaultStarts[lane] || '14:30',
@@ -1054,7 +1081,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               const avgScore = totalDays > 0 ? (totalPoints / totalDays).toFixed(1) : '0';
               const isPickerOpen = openStudyPickerId === topic.id;
               const inPriorities = tasks.some(t => t.studyTopicId === topic.id);
-              const inYourDay = timeline.some(b => b.studyTopicId === topic.id && b.day === timelineDay);
+              const inYourDay = timeline.some(b => b.studyTopicId === topic.id && (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay));
 
               return (
                 <article
@@ -1316,6 +1343,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
         {
           id: `b-${newId}`,
           day: timelineDay,
+          dateKey: selectedDateKey,
           lane,
           title: parsed.title,
           start: parsed.time,
@@ -1358,6 +1386,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
         {
           id: `b-${newId}`,
           day: timelineDay,
+          dateKey: selectedDateKey,
           lane: chosenLane,
           title: parsed.title,
           start: parsed.time || defaultStarts[chosenLane],
@@ -1383,6 +1412,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
       {
         id: `b-${Date.now()}`,
         day: timelineDay,
+        dateKey: selectedDateKey,
         lane: newBlockLane,
         title,
         start,
@@ -1404,6 +1434,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
         id: `b-${Date.now()}`,
         taskId: task.id,
         day: timelineDay,
+        dateKey: selectedDateKey,
         lane,
         title: task.title,
         start: task.time || defaultStarts[lane] || '10:00',
@@ -1469,8 +1500,10 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
   function moveBlockToDay(id, targetDay) {
     const block = timeline.find(b => b.id === id);
-    if (!block || block.day === targetDay) return;
-    setTimeline(prev => prev.map(b => (b.id === id ? { ...b, day: targetDay } : b)));
+    if (!block) return;
+    const targetDateKey = targetDay === 'Tomorrow' ? tomorrowDateKey : todayDateKey;
+    if (block.dateKey === targetDateKey && block.day === targetDay) return;
+    setTimeline(prev => prev.map(b => (b.id === id ? { ...b, day: targetDay, dateKey: targetDateKey } : b)));
     setSelectedBlockId(null);
     showToast(`Moved "${block.title}" to ${targetDay}`);
   }
@@ -2341,14 +2374,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   </div>
                 </div>
                 <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">
-                  {timeline.filter(b => b.day === timelineDay).length} blocks • click or drag a block to move
+                  {timeline.filter(b => (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay)).length} blocks • click or drag a block to move
                 </span>
               </div>
             </header>
 
             <div className="flex flex-col gap-gutter-sm">
               {['Morning', 'Afternoon', 'Evening'].map(lane => {
-                const blocks = timeline.filter(b => b.day === timelineDay && b.lane === lane);
+                const blocks = timeline.filter(b => (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay) && b.lane === lane);
                 return (
                   <div
                     key={lane}
@@ -2406,7 +2439,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             {selectedBlockId && (() => {
               const activeBlock = timeline.find(b => b.id === selectedBlockId);
               if (!activeBlock) return null;
-              const otherDay = activeBlock.day === 'Today' ? 'Tomorrow' : 'Today';
+              const otherDay = (activeBlock.dateKey ? activeBlock.dateKey === tomorrowDateKey : activeBlock.day === 'Tomorrow') ? 'Today' : 'Tomorrow';
               return (
                 <div className="flex flex-wrap items-center justify-between gap-gutter-sm p-gutter-sm rounded-md bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant anim-enter">
                   <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface px-gutter-xs" data-design-text-token="label-md">
@@ -2473,8 +2506,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
                 const visiblePending = pendingTasks.slice(0, activeCap);
                 const deferredPending = pendingTasks.slice(activeCap);
-                const visibleToday = [...doneTasks, ...visiblePending];
-                const plannedCount = visibleToday.length;
+                const visibleToday = hideCompletedPriorities ? [...visiblePending] : [...doneTasks, ...visiblePending];
+                const plannedCount = doneTasks.length + visiblePending.length;
                 const todayPct = Math.round((doneTasks.length / Math.max(plannedCount, 1)) * 100);
 
                 function handleAddPriorityTask() {
@@ -2510,6 +2543,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       {
                         id: `b-${newId}`,
                         day: timelineDay,
+                        dateKey: selectedDateKey,
                         lane,
                         title: cleanTitle,
                         start: finalTime,
@@ -2529,9 +2563,29 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     <header className="flex flex-col gap-gutter-sm">
                       <div className="flex items-center justify-between gap-gutter-sm">
                         <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">Today's priorities</h2>
-                        <div className="inline-flex items-center gap-1.5 text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                          <span className="material-symbols-outlined text-[16px]">calendar_today</span>
-                          <span className="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">{plannedCount} planned</span>
+                        <div className="flex flex-wrap items-center gap-gutter-xs">
+                          <button
+                            type="button"
+                            onClick={() => setHideCompletedPriorities(prev => !prev)}
+                            className={`inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-full font-label text-label-sm border transition-all cursor-pointer ${
+                              hideCompletedPriorities
+                                ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-light-primary dark:border-dark-primary'
+                                : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-dark-primary'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[14px]">
+                              {hideCompletedPriorities ? 'visibility' : 'visibility_off'}
+                            </span>
+                            <span data-design-text-token="label-sm">
+                              {hideCompletedPriorities
+                                ? `Completed (${doneTasks.length})`
+                                : 'Completed'}
+                            </span>
+                          </button>
+                          <div className="inline-flex items-center gap-1.5 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            <span className="material-symbols-outlined text-[16px]">calendar_today</span>
+                            <span className="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">{plannedCount} planned</span>
+                          </div>
                         </div>
                       </div>
 
@@ -3872,6 +3926,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               const newBlock = {
                 id: `b-${Date.now()}`,
                 day: timelineDay,
+                dateKey: selectedDateKey,
                 lane,
                 title: `${activeProject.name}: ${task.title}`,
                 start: defaultStarts[lane] || '10:00',
