@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { id: 'habits', label: 'Habits & Fitness', icon: 'local_fire_department' },
   { id: 'reading', label: 'Reading', icon: 'menu_book' },
   { id: 'opensource', label: 'Open Source', icon: 'code' },
+  { id: 'credits', label: 'AI Credits', icon: 'bolt' },
   { id: 'journal', label: 'Journal', icon: 'edit_note' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
@@ -31,6 +32,25 @@ const WEEKLY_DATA = [
 ];
 
 const INITIAL_PROJECTS = [];
+
+const MOOD_OPTIONS = [
+  'Focused',
+  'Calm',
+  'Happy',
+  'Energized',
+  'Motivated',
+  'Grateful',
+  'Reflective',
+  'Peaceful',
+  'Cozy',
+  'Tired',
+  'Stressed',
+  'Anxious',
+  'Frustrated',
+  'Low',
+  'Overwhelmed',
+  'Numb',
+];
 
 function ProjectWhiteboardCanvas({ boardId, sketchDataUrl, onSaveSketch, darkMode }) {
   const canvasRef = useRef(null);
@@ -243,6 +263,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [timelineDay, setTimelineDay] = useState('Today');
   const [selectedBlockId, setSelectedBlockId] = useState(null);
   const [draggedBlockId, setDraggedBlockId] = useState(null);
+  const [dragOverBlockId, setDragOverBlockId] = useState(null);
   const [quickInput, setQuickInput] = useState('');
   const [waterGlasses, setWaterGlasses] = useState(() => (typeof s.waterGlasses === 'number' ? s.waterGlasses : 0));
   const [pagesRead, setPagesRead] = useState(() => (typeof s.pagesRead === 'number' ? s.pagesRead : 0));
@@ -291,10 +312,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [newTaskTag, setNewTaskTag] = useState('Work');
   const [newTaskPriority, setNewTaskPriority] = useState('High');
   const [workTaskInput, setWorkTaskInput] = useState('');
-  const [workTaskLane, setWorkTaskLane] = useState('none');
   const [newBlockTitle, setNewBlockTitle] = useState('');
   const [newBlockTime, setNewBlockTime] = useState('');
-  const [newBlockLane, setNewBlockLane] = useState('Morning');
   const [studyTopics, setStudyTopics] = useState(() => (Array.isArray(s.studyTopics) ? s.studyTopics : []));
   const [newStudyTopicName, setNewStudyTopicName] = useState('');
   const [openStudyPickerId, setOpenStudyPickerId] = useState(null);
@@ -310,7 +329,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [newBoardNoteTone, setNewBoardNoteTone] = useState('primary');
   const [newProjectTaskTitle, setNewProjectTaskTitle] = useState('');
   const [newProjectTaskDuration, setNewProjectTaskDuration] = useState('45m');
-  const [projectTaskTargetLane, setProjectTaskTargetLane] = useState('Morning');
   const [newWorkLogText, setNewWorkLogText] = useState('');
   const [newWorkLogDuration, setNewWorkLogDuration] = useState('1h');
   const [newProjectNoteText, setNewProjectNoteText] = useState('');
@@ -346,6 +364,18 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [editingOssId, setEditingOssId] = useState(null);
   const [notUsefulPromptId, setNotUsefulPromptId] = useState(null);
   const [notUsefulDraftDesc, setNotUsefulDraftDesc] = useState('');
+  const [aiCredits, setAiCredits] = useState(() => (Array.isArray(s.aiCredits) ? s.aiCredits : []));
+  const [creditTab, setCreditTab] = useState('available');
+  const [creditModelFilter, setCreditModelFilter] = useState('All');
+  const [creditSortBy, setCreditSortBy] = useState('pct-desc');
+  const [creditEmailInput, setCreditEmailInput] = useState('');
+  const [creditModelInput, setCreditModelInput] = useState('');
+  const [creditPctInput, setCreditPctInput] = useState(100);
+  const [creditResetInput, setCreditResetInput] = useState('');
+  const [creditRepeatWeekly, setCreditRepeatWeekly] = useState(false);
+  const [creditNotesInput, setCreditNotesInput] = useState('');
+  const [editingCreditId, setEditingCreditId] = useState(null);
+  const [editCreditDraft, setEditCreditDraft] = useState({ email: '', model: '', remainingPct: 100, resetAt: '', repeatWeekly: false, notes: '' });
 
   const totalPages = 312;
   const waterGoal = 8;
@@ -355,11 +385,55 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     return () => clearInterval(timer);
   }, []);
 
+  // Helper to format a timestamp as local YYYY-MM-DDTHH:mm for datetime-local inputs
+  function toLocalDateTimeInput(ms) {
+    const d = new Date(ms);
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  // Automatically reset AI credit accounts when their resetAt timestamp is reached
+  useEffect(() => {
+    const nowMs = now.getTime();
+    const due = aiCredits.filter(c => {
+      if (!c.resetAt) return false;
+      const t = new Date(c.resetAt).getTime();
+      return Number.isFinite(t) && t <= nowMs;
+    });
+    if (due.length === 0) return;
+    const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+    setAiCredits(prev =>
+      prev.map(c => {
+        if (!c.resetAt) return c;
+        let t = new Date(c.resetAt).getTime();
+        if (!Number.isFinite(t) || t > nowMs) return c;
+        let nextResetAt = '';
+        if (c.repeatWeekly) {
+          while (t <= nowMs) t += WEEK_MS;
+          nextResetAt = toLocalDateTimeInput(t);
+        }
+        return {
+          ...c,
+          remainingPct: 100,
+          resetAt: nextResetAt,
+          lastResetAt: new Date(nowMs).toISOString(),
+          justReset: true,
+        };
+      })
+    );
+    if (due.length === 1) {
+      showToast(`Credits reset to 100%: ${due[0].email} (${due[0].model})`);
+    } else {
+      showToast(`Auto-reset ${due.length} AI credit accounts to 100%`);
+    }
+  }, [now, aiCredits]);
+
   useEffect(() => {
     const root = document.documentElement;
     if (darkMode) root.classList.add('dark');
     else root.classList.remove('dark');
     root.setAttribute('data-theme', themeId);
+    try { localStorage.setItem('daybook_theme', themeId); } catch {}
   }, [themeId, darkMode]);
 
   // Auto-save profile state to backend
@@ -397,6 +471,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
         books,
         selectedBookId,
         openSourceApps,
+        aiCredits,
         themeId,
       };
       fetch('/api/profile/state', {
@@ -436,6 +511,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     books,
     selectedBookId,
     openSourceApps,
+    aiCredits,
     themeId,
   ]);
 
@@ -557,28 +633,39 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const ringOffset = ringCircumference - (dailyPercent / 100) * ringCircumference;
 
   function toggleTask(id) {
+    const target = tasks.find(t => t.id === id);
+    if (!target) return;
+    const next = !target.done;
     setTasks(prev =>
-      prev.map(t => {
-        if (t.id === id) {
-          const next = !t.done;
-          showToast(next ? `Completed "${t.title}"` : `Reopened "${t.title}"`);
-          return { ...t, done: next, status: next ? 'done' : 'todo' };
-        }
-        return t;
+      prev.map(t => (t.id === id ? { ...t, done: next, status: next ? 'done' : 'todo' } : t))
+    );
+    const linkedBlockId = `b-${id}`;
+    setTimeline(prev =>
+      prev.map(b => {
+        const isLinked =
+          b.taskId === id ||
+          b.id === linkedBlockId ||
+          (target.studyTopicId && b.studyTopicId === target.studyTopicId && (b.dateKey ? b.dateKey === todayDateKey : b.day === 'Today'));
+        return isLinked ? { ...b, done: next } : b;
       })
     );
+    showToast(next ? `Completed "${target.title}"` : `Reopened "${target.title}"`);
   }
 
   function moveTaskStatus(id, nextStatus) {
+    const nextDone = nextStatus === 'done';
+    const linkedBlockId = `b-${id}`;
     setTasks(prev =>
       prev.map(t => {
         if (t.id === id) {
-          const nextDone = nextStatus === 'done';
           showToast(`Moved "${t.title}" to ${nextStatus === 'in_progress' ? 'In Progress' : nextStatus === 'done' ? 'Done' : 'To Do'}`);
           return { ...t, status: nextStatus, done: nextDone };
         }
         return t;
       })
+    );
+    setTimeline(prev =>
+      prev.map(b => (b.taskId === id || b.id === linkedBlockId ? { ...b, done: nextDone } : b))
     );
   }
 
@@ -589,7 +676,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     setTimeline(prev =>
       prev.filter(b => {
         if (b.id === linkedBlockId || b.taskId === id) return false;
-        if (target && b.title === target.title && target.scheduledLane && b.lane === target.scheduledLane) return false;
+        if (target && b.title === target.title && target.scheduledLane) return false;
         return true;
       })
     );
@@ -1005,19 +1092,38 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
       },
       ...prev,
     ]);
-    showToast(`Added "Study: ${topic.name}" to Today's priorities`);
+    setTimeline(prev => {
+      const alreadyInDay = prev.some(b => b.studyTopicId === topic.id && (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay));
+      if (alreadyInDay) return prev;
+      return [
+        ...prev,
+        {
+          id: `b-st-${topic.id}-${selectedDateKey}`,
+          taskId: newId,
+          studyTopicId: topic.id,
+          day: timelineDay,
+          dateKey: selectedDateKey,
+          title: `Study: ${topic.name}`,
+          start: '',
+          duration: '45m',
+          tone: 'primary',
+          done: doneToday,
+        },
+      ];
+    });
+    showToast(`Added "Study: ${topic.name}" to Today's priorities & Your day`);
   }
 
-  function addStudyToYourDay(topic, lane = 'Afternoon') {
+  function addStudyToYourDay(topic) {
     const existing = timeline.find(b => b.studyTopicId === topic.id && (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay));
     if (existing) {
       setTimeline(prev => prev.filter(b => b.id !== existing.id));
-      showToast(`Removed "Study: ${topic.name}" from ${timelineDay}`);
+      if (selectedBlockId === existing.id) setSelectedBlockId(null);
+      showToast(`Removed "Study: ${topic.name}" from Your day`);
       return;
     }
     const todayKey = getTodayDateKey();
     const doneToday = (topic.logs || []).some(l => l.date === todayKey);
-    const defaultStarts = { Morning: '09:30', Afternoon: '14:30', Evening: '19:30' };
     setTimeline(prev => [
       ...prev,
       {
@@ -1025,15 +1131,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
         studyTopicId: topic.id,
         day: timelineDay,
         dateKey: selectedDateKey,
-        lane,
         title: `Study: ${topic.name}`,
-        start: defaultStarts[lane] || '14:30',
+        start: '',
         duration: '45m',
         tone: 'primary',
         done: doneToday,
       },
     ]);
-    showToast(`Added "Study: ${topic.name}" to ${timelineDay} • ${lane}`);
+    showToast(`Added "Study: ${topic.name}" to Your day`);
   }
 
   function deleteStudyTopic(topicId) {
@@ -1370,7 +1475,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
                     <button
                       type="button"
-                      onClick={() => addStudyToYourDay(topic, 'Afternoon')}
+                      onClick={() => addStudyToYourDay(topic)}
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-label text-label-sm border transition-colors ${
                         inYourDay
                           ? 'bg-light-surface-variant text-light-primary border-light-primary/40 dark:bg-dark-surface-variant dark:text-dark-primary dark:border-dark-primary/40'
@@ -1380,7 +1485,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                       <span className="material-symbols-outlined text-[13px]">
                         {inYourDay ? 'event_available' : 'calendar_add_on'}
                       </span>
-                      <span>{inYourDay ? `In ${timelineDay}` : 'Add to Your day'}</span>
+                      <span>{inYourDay ? 'In Your day' : 'Add to Your day'}</span>
                     </button>
                   </div>
 
@@ -1448,19 +1553,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     };
   }
 
-  function inferLaneFromTime(timeStr) {
-    if (!timeStr) return 'Morning';
-    const lower = timeStr.toLowerCase();
-    const num = parseInt(lower, 10);
-    if (lower.includes('pm') && num !== 12) {
-      return num + 12 >= 17 ? 'Evening' : 'Afternoon';
-    }
-    if (lower.includes('am')) return 'Morning';
-    if (num >= 17 || (num >= 1 && num <= 4)) return 'Evening';
-    if (num >= 12) return 'Afternoon';
-    return 'Morning';
-  }
-
   function handleQuickCapture() {
     const trimmed = quickInput.trim();
     if (!trimmed) return;
@@ -1480,14 +1572,13 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
       ...prev,
     ]);
     if (parsed.time) {
-      const lane = inferLaneFromTime(parsed.time);
       setTimeline(prev => [
         ...prev,
         {
           id: `b-${newId}`,
+          taskId: newId,
           day: timelineDay,
           dateKey: selectedDateKey,
-          lane,
           title: parsed.title,
           start: parsed.time,
           duration: '45m',
@@ -1495,7 +1586,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
           done: false,
         },
       ]);
-      showToast(`Added "${parsed.title}" & scheduled in ${timelineDay} ${lane}`);
+      showToast(`Added "${parsed.title}" to Inbox & Your day`);
     } else {
       showToast(`Added "${parsed.title}" to Inbox`);
     }
@@ -1507,38 +1598,35 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     if (!trimmed) return;
     const parsed = parseTimeFromText(trimmed);
     const newId = Date.now();
-    const chosenLane = workTaskLane !== 'none' ? workTaskLane : (parsed.time ? inferLaneFromTime(parsed.time) : null);
-    const defaultStarts = { Morning: '09:30', Afternoon: '15:00', Evening: '19:30' };
     setTasks(prev => [
       {
         id: newId,
         title: parsed.title,
         tag: newTaskTag,
-        time: parsed.time || (chosenLane ? defaultStarts[chosenLane] : ''),
+        time: parsed.time || '',
         duration: '45m',
         priority: newTaskPriority,
         status: 'todo',
         done: false,
-        scheduledLane: chosenLane || undefined,
       },
       ...prev,
     ]);
-    if (chosenLane) {
+    if (parsed.time) {
       setTimeline(prev => [
         ...prev,
         {
           id: `b-${newId}`,
+          taskId: newId,
           day: timelineDay,
           dateKey: selectedDateKey,
-          lane: chosenLane,
           title: parsed.title,
-          start: parsed.time || defaultStarts[chosenLane],
+          start: parsed.time,
           duration: '45m',
           tone: newTaskPriority === 'High' ? 'secondary' : 'primary',
           done: false,
         },
       ]);
-      showToast(`Added "${parsed.title}" to ${newTaskTag} & ${timelineDay} ${chosenLane}`);
+      showToast(`Added "${parsed.title}" to ${newTaskTag} & Your day`);
     } else {
       showToast(`Added "${parsed.title}" to ${newTaskTag}`);
     }
@@ -1548,17 +1636,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   function handleAddTimelineBlock() {
     const title = newBlockTitle.trim();
     if (!title) return;
-    const defaultStarts = { Morning: '10:30', Afternoon: '15:30', Evening: '20:00' };
-    const start = newBlockTime.trim() || defaultStarts[newBlockLane] || '10:30';
     setTimeline(prev => [
       ...prev,
       {
         id: `b-${Date.now()}`,
         day: timelineDay,
         dateKey: selectedDateKey,
-        lane: newBlockLane,
         title,
-        start,
+        start: newBlockTime.trim() || '',
         duration: '45m',
         tone: 'primary',
         done: false,
@@ -1566,11 +1651,17 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     ]);
     setNewBlockTitle('');
     setNewBlockTime('');
-    showToast(`Added "${title}" to ${timelineDay} • ${newBlockLane}`);
+    showToast(`Added "${title}" to Your day`);
   }
 
-  function handleSendGeneralTaskToSchedule(task, lane) {
-    const defaultStarts = { Morning: '09:30', Afternoon: '15:00', Evening: '19:30' };
+  function handleSendGeneralTaskToSchedule(task) {
+    const exists = timeline.some(
+      b => (b.taskId === task.id || b.id === `b-${task.id}`) && (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay)
+    );
+    if (exists) {
+      showToast(`"${task.title}" is already in Your day`);
+      return;
+    }
     setTimeline(prev => [
       ...prev,
       {
@@ -1578,16 +1669,15 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
         taskId: task.id,
         day: timelineDay,
         dateKey: selectedDateKey,
-        lane,
         title: task.title,
-        start: task.time || defaultStarts[lane] || '10:00',
+        start: task.time || '',
         duration: task.duration || '45m',
         tone: task.priority === 'High' ? 'secondary' : 'primary',
-        done: false,
+        done: Boolean(task.done),
       },
     ]);
-    setTasks(prev => prev.map(t => (t.id === task.id ? { ...t, scheduledLane: lane } : t)));
-    showToast(`Scheduled "${task.title}" in ${timelineDay} ${lane}`);
+    setTasks(prev => prev.map(t => (t.id === task.id ? { ...t, inYourDay: true } : t)));
+    showToast(`Added "${task.title}" to Your day`);
   }
 
   function handleAddWater() {
@@ -1631,31 +1721,62 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
   function handleShiftLate() {
     setShiftMinutes(prev => prev + 30);
-    showToast('Shifted afternoon blocks +30 min');
+    showToast('Shifted schedule +30 min');
   }
 
-  function moveBlockToLane(id, targetLane) {
-    const block = timeline.find(b => b.id === id);
-    if (!block || block.lane === targetLane) return;
-    setTimeline(prev => prev.map(b => (b.id === id ? { ...b, lane: targetLane } : b)));
-    showToast(`Moved "${block.title}" to ${targetLane}`);
+  function reorderTimelineBlock(sourceId, targetId) {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    setTimeline(prev => {
+      const fromIdx = prev.findIndex(b => b.id === sourceId);
+      const toIdx = prev.findIndex(b => b.id === targetId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
   }
 
-  function moveBlockToDay(id, targetDay) {
-    const block = timeline.find(b => b.id === id);
+  function toggleTimelineBlockDone(blockId) {
+    const block = timeline.find(b => b.id === blockId);
     if (!block) return;
-    const targetDateKey = targetDay === 'Tomorrow' ? tomorrowDateKey : todayDateKey;
-    if (block.dateKey === targetDateKey && block.day === targetDay) return;
-    setTimeline(prev => prev.map(b => (b.id === id ? { ...b, day: targetDay, dateKey: targetDateKey } : b)));
-    setSelectedBlockId(null);
-    showToast(`Moved "${block.title}" to ${targetDay}`);
+    const nextDone = !block.done;
+    setTimeline(prev => prev.map(b => (b.id === blockId ? { ...b, done: nextDone } : b)));
+    if (block.studyTopicId) {
+      syncStudyLinkedItems(block.studyTopicId, nextDone);
+    } else {
+      setTasks(prev =>
+        prev.map(t => {
+          const isLinked = block.taskId === t.id || block.id === `b-${t.id}`;
+          return isLinked ? { ...t, done: nextDone, status: nextDone ? 'done' : 'todo' } : t;
+        })
+      );
+    }
+    showToast(nextDone ? `Completed "${block.title}"` : `Reopened "${block.title}"`);
   }
 
   function getToneClasses(tone) {
     if (tone === 'secondary') return 'bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary';
     if (tone === 'success') return 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container';
     if (tone === 'tertiary') return 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container';
+    if (tone === 'sky') return 'bg-[#0284C7] text-white dark:bg-[#7DD3FC] dark:text-[#082F49]';
+    if (tone === 'emerald') return 'bg-[#059669] text-white dark:bg-[#6EE7B7] dark:text-[#022C22]';
+    if (tone === 'amber') return 'bg-[#D97706] text-white dark:bg-[#FCD34D] dark:text-[#451A03]';
+    if (tone === 'rose') return 'bg-[#E11D48] text-white dark:bg-[#FDA4AF] dark:text-[#4C0519]';
+    if (tone === 'indigo') return 'bg-[#4F46E5] text-white dark:bg-[#A5B4FC] dark:text-[#1E1B4B]';
     return 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary';
+  }
+
+  function getToneDotClasses(tone) {
+    if (tone === 'secondary') return 'bg-light-secondary dark:bg-dark-secondary';
+    if (tone === 'success') return 'bg-light-success dark:bg-dark-success';
+    if (tone === 'tertiary') return 'bg-light-warning dark:bg-dark-warning';
+    if (tone === 'sky') return 'bg-[#0284C7] dark:bg-[#7DD3FC]';
+    if (tone === 'emerald') return 'bg-[#059669] dark:bg-[#6EE7B7]';
+    if (tone === 'amber') return 'bg-[#D97706] dark:bg-[#FCD34D]';
+    if (tone === 'rose') return 'bg-[#E11D48] dark:bg-[#FDA4AF]';
+    if (tone === 'indigo') return 'bg-[#4F46E5] dark:bg-[#A5B4FC]';
+    return 'bg-light-primary dark:bg-dark-primary';
   }
 
   return (
@@ -2478,155 +2599,201 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             {/* Left Column: Your Day + Adaptive Today's Priorities */}
             <div className="contents lg:col-span-7 lg:flex lg:flex-col lg:gap-gutter-lg">
           <section className="order-1 lg:order-none p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
-            <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
-              <div className="flex flex-col gap-gutter-xs">
-                <div className="flex flex-wrap items-center gap-gutter-sm">
-                  <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">
-                    {(() => {
-                      const fullDayMap = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday' };
-                      return timelineDay === 'Today'
-                        ? 'Your day'
-                        : timelineDay === 'Tomorrow'
-                          ? 'Tomorrow'
-                          : `${fullDayMap[timelineDay] || timelineDay} schedule`;
-                    })()}
-                  </h2>
-                  <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-                    {['Today', 'Tomorrow'].map(day => (
-                      <button
-                        key={day}
-                        type="button"
-                        onClick={() => {
-                          const targetDate = new Date(todayYear, todayMonth, day === 'Today' ? todayDayNum : todayDayNum + 1);
-                          setTimelineDay(day);
-                          setSelectedDateKey(getDateKey(targetDate));
-                          setSelectedDay(targetDate.getDate());
-                          setSelectedWeekDay((targetDate.getDay() + 6) % 7);
-                          setSelectedMomentumDay(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][targetDate.getDay()]);
-                          setSelectedBlockId(null);
-                        }}
-                        className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm transition-all duration-state-change ${
-                          timelineDay === day
-                            ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
-                            : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high'
-                        }`}
-                      >
-                        <span data-design-text-token="label-sm">{day}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">
-                  {timeline.filter(b => (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay)).length} blocks • click or drag a block to move
-                </span>
-              </div>
-            </header>
+            {(() => {
+              const dayBlocks = timeline.filter(b => (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay));
+              const doneBlocksCount = dayBlocks.filter(b => b.done).length;
+              const activeBlock = selectedBlockId ? dayBlocks.find(b => b.id === selectedBlockId) : null;
+              const activeStudyTopic = activeBlock && activeBlock.studyTopicId
+                ? studyTopics.find(st => st.id === activeBlock.studyTopicId)
+                : null;
+              const activeStudyKey = selectedDateKey || todayDateKey;
+              const activeStudyLog = activeStudyTopic
+                ? (activeStudyTopic.logs || []).find(l => l.date === activeStudyKey)
+                : null;
+              const activeStudyScore = activeStudyLog ? Number(activeStudyLog.points) : 0;
 
-            <div className="flex flex-col gap-gutter-sm">
-              {['Morning', 'Afternoon', 'Evening'].map(lane => {
-                const blocks = timeline.filter(b => (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay) && b.lane === lane);
-                return (
-                  <div
-                    key={lane}
-                    onDragOver={e => e.preventDefault()}
-                    onDrop={e => {
-                      e.preventDefault();
-                      if (draggedBlockId) {
-                        moveBlockToLane(draggedBlockId, lane);
-                        setDraggedBlockId(null);
-                      }
-                    }}
-                    className="grid grid-cols-1 md:grid-cols-12 gap-gutter-sm items-center p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-transparent hover:border-light-outline-variant dark:hover:border-dark-outline-variant transition-colors"
-                  >
-                    <div className="md:col-span-2 flex items-center justify-between md:flex-col md:items-start">
-                      <span className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">{lane}</span>
-                      <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">{blocks.length} blocks</span>
-                    </div>
-                    <div className="md:col-span-10 flex flex-wrap gap-gutter-sm min-h-[44px] items-center">
-                      {blocks.length === 0 ? (
-                        <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant px-gutter-sm" data-design-text-token="body-sm">
-                          Drop a block here or select one to move to {lane}
-                        </span>
-                      ) : (
-                        blocks.map(block => {
-                          const isSelected = selectedBlockId === block.id;
-                          return (
-                            <button
-                              key={block.id}
-                              type="button"
-                              draggable
-                              onDragStart={() => setDraggedBlockId(block.id)}
-                              onDragEnd={() => setDraggedBlockId(null)}
-                              onClick={() => setSelectedBlockId(prev => (prev === block.id ? null : block.id))}
-                              className={`flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md transition-all duration-state-change hover:-translate-y-0.5 text-left cursor-grab active:cursor-grabbing ${getToneClasses(block.tone)} ${
-                                isSelected ? 'ring-2 ring-light-on-surface dark:ring-dark-on-surface shadow-md' : block.active ? 'ring-2 ring-light-primary dark:ring-dark-primary shadow-sm' : ''
-                              }`}
-                            >
-                              {block.active && (
-                                <span className="w-2 h-2 rounded-full bg-light-on-primary-container dark:bg-dark-on-primary-container anim-pulse-dot shrink-0"></span>
-                              )}
-                              <div className="flex flex-col">
-                                <span className="font-label text-label-md" data-design-text-token="label-md">{block.title}</span>
-                              </div>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Inline Quick-Move Controls for Selected Block */}
-            {selectedBlockId && (() => {
-              const activeBlock = timeline.find(b => b.id === selectedBlockId);
-              if (!activeBlock) return null;
-              const otherDay = (activeBlock.dateKey ? activeBlock.dateKey === tomorrowDateKey : activeBlock.day === 'Tomorrow') ? 'Today' : 'Tomorrow';
               return (
-                <div className="flex flex-wrap items-center justify-between gap-gutter-sm p-gutter-sm rounded-md bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant anim-enter">
-                  <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface px-gutter-xs" data-design-text-token="label-md">
-                    Move "{activeBlock.title}":
-                  </span>
-                  <div className="flex flex-wrap items-center gap-gutter-xs">
-                    {['Morning', 'Afternoon', 'Evening'].map(targetLane => (
-                      <button
-                        key={targetLane}
-                        type="button"
-                        disabled={activeBlock.lane === targetLane}
-                        onClick={() => moveBlockToLane(activeBlock.id, targetLane)}
-                        className={`px-gutter-sm py-1 rounded-full font-label text-label-sm transition-all ${
-                          activeBlock.lane === targetLane
-                            ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
-                            : 'bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-low dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant'
-                        }`}
-                      >
-                        <span data-design-text-token="label-sm">{targetLane}</span>
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => moveBlockToDay(activeBlock.id, otherDay)}
-                      className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary font-label text-label-sm transition-transform hover:scale-105 active:scale-95"
-                    >
-                      <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
-                      <span data-design-text-token="label-sm">Move to {otherDay}</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${activeBlock.title}`}
-                      onClick={() => {
-                        setTimeline(prev => prev.filter(b => b.id !== activeBlock.id));
-                        setSelectedBlockId(null);
-                        showToast(`Deleted "${activeBlock.title}"`);
-                      }}
-                      className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-label text-label-sm transition-transform hover:scale-105 active:scale-95 cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[14px]">delete</span>
-                      <span data-design-text-token="label-sm">Delete</span>
-                    </button>
+                <>
+                  <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">
+                        Your day
+                      </h2>
+                      <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">
+                        {dayBlocks.length === 0
+                          ? "No items yet • add from Today's priorities, Study Progress, or Tasks"
+                          : `${doneBlocksCount}/${dayBlocks.length} completed • drag to arrange • click an item to confirm`}
+                      </span>
+                    </div>
+                  </header>
+
+                  <div
+                    onDragOver={e => e.preventDefault()}
+                    className="flex flex-wrap gap-gutter-sm min-h-[72px] p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 items-center content-start"
+                  >
+                    {dayBlocks.length === 0 ? (
+                      <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant px-gutter-xs" data-design-text-token="body-sm">
+                        Your day box is empty. Items you add will appear here as draggable tags.
+                      </span>
+                    ) : (
+                      dayBlocks.map(block => {
+                        const isSelected = selectedBlockId === block.id;
+                        const isDragOver = dragOverBlockId === block.id && draggedBlockId && draggedBlockId !== block.id;
+                        const isStudy = Boolean(block.studyTopicId);
+                        const linkedTopic = isStudy ? studyTopics.find(st => st.id === block.studyTopicId) : null;
+                        const topicLog = linkedTopic ? (linkedTopic.logs || []).find(l => l.date === activeStudyKey) : null;
+
+                        return (
+                          <button
+                            key={block.id}
+                            type="button"
+                            draggable
+                            onDragStart={e => {
+                              setDraggedBlockId(block.id);
+                              try {
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData('text/plain', block.id);
+                              } catch (_) {}
+                            }}
+                            onDragOver={e => {
+                              e.preventDefault();
+                              if (draggedBlockId && draggedBlockId !== block.id) {
+                                setDragOverBlockId(block.id);
+                              }
+                            }}
+                            onDragLeave={() => {
+                              setDragOverBlockId(prev => (prev === block.id ? null : prev));
+                            }}
+                            onDrop={e => {
+                              e.preventDefault();
+                              if (draggedBlockId && draggedBlockId !== block.id) {
+                                reorderTimelineBlock(draggedBlockId, block.id);
+                              }
+                              setDraggedBlockId(null);
+                              setDragOverBlockId(null);
+                            }}
+                            onDragEnd={() => {
+                              setDraggedBlockId(null);
+                              setDragOverBlockId(null);
+                            }}
+                            onClick={() => setSelectedBlockId(prev => (prev === block.id ? null : block.id))}
+                            className={`inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded-full transition-all duration-state-change hover:-translate-y-0.5 text-left cursor-grab active:cursor-grabbing ${
+                              block.done
+                                ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container opacity-90'
+                                : getToneClasses(block.tone)
+                            } ${
+                              isSelected ? 'ring-2 ring-light-on-surface dark:ring-dark-on-surface shadow-md' : ''
+                            } ${
+                              isDragOver ? 'ring-2 ring-dashed ring-light-primary dark:ring-dark-primary scale-105' : ''
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[15px] shrink-0">
+                              {block.done ? 'check_circle' : isStudy ? 'school' : 'drag_indicator'}
+                            </span>
+                            <span
+                              className={`font-label text-label-md ${block.done ? 'line-through' : ''}`}
+                              data-design-text-token="label-md"
+                            >
+                              {block.title}
+                            </span>
+                            {topicLog && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/50 text-[11px] font-label tabular-nums leading-none">
+                                {topicLog.points}/10
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
-                </div>
+
+                  {/* Inline Confirmation & Study Rating Controls for Selected Tag */}
+                  {activeBlock && (
+                    <div className="flex flex-col gap-gutter-sm p-gutter-md rounded-md bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant anim-enter">
+                      <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                        <div className="flex items-center gap-gutter-xs min-w-0">
+                          <span className="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-primary shrink-0">
+                            {activeStudyTopic ? 'school' : activeBlock.done ? 'check_circle' : 'task_alt'}
+                          </span>
+                          <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="label-md">
+                            {activeBlock.title}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBlockId(null)}
+                          aria-label="Close"
+                          className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">close</span>
+                        </button>
+                      </div>
+
+                      {activeStudyTopic && (
+                        <div className="flex flex-col gap-gutter-xs p-gutter-sm rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/70 dark:border-dark-outline-variant/70">
+                          <span className="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface">
+                            How much did you study? Give points (1–10):
+                          </span>
+                          <div className="grid grid-cols-5 sm:grid-cols-10 gap-1" role="group" aria-label={`Rate study session for ${activeStudyTopic.name}`}>
+                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(pt => {
+                              const active = activeStudyScore === pt;
+                              return (
+                                <button
+                                  key={pt}
+                                  type="button"
+                                  onClick={() => logStudyPoints(activeStudyTopic.id, pt, activeStudyKey)}
+                                  className={`h-8 rounded-md text-[12px] font-label tabular-nums transition-all cursor-pointer ${
+                                    active
+                                      ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm ring-1 ring-light-primary/40'
+                                      : 'bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary'
+                                  }`}
+                                >
+                                  {pt}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <span className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            {activeStudyLog ? `Logged ${activeStudyScore}/10 • tap the same number again to clear.` : 'Pick 1 (a little) to 10 (deep session).'}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-gutter-xs">
+                        <button
+                          type="button"
+                          onClick={() => toggleTimelineBlockDone(activeBlock.id)}
+                          className={`inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-full font-label text-label-sm transition-all cursor-pointer ${
+                            activeBlock.done
+                              ? 'bg-light-surface-container-lowest text-light-on-surface dark:bg-dark-surface-container-low dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-variant'
+                              : 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container hover:opacity-90'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[15px]">
+                            {activeBlock.done ? 'undo' : 'check_circle'}
+                          </span>
+                          <span data-design-text-token="label-sm">
+                            {activeBlock.done ? 'Mark incomplete' : 'Confirm complete'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label={`Delete ${activeBlock.title}`}
+                          onClick={() => {
+                            setTimeline(prev => prev.filter(b => b.id !== activeBlock.id));
+                            setSelectedBlockId(null);
+                            showToast(`Removed "${activeBlock.title}" from Your day`);
+                          }}
+                          className="inline-flex items-center gap-1 px-gutter-md py-1.5 rounded-full bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-label text-label-sm transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px]">delete</span>
+                          <span data-design-text-token="label-sm">Remove</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
               );
             })()}
           </section>
@@ -2679,26 +2846,23 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     },
                     ...prev,
                   ]);
-                  if (finalTime) {
-                    const lane = inferLaneFromTime(finalTime);
-                    setTimeline(prev => [
-                      ...prev,
-                      {
-                        id: `b-${newId}`,
-                        day: timelineDay,
-                        dateKey: selectedDateKey,
-                        lane,
-                        title: cleanTitle,
-                        start: finalTime,
-                        duration: '45m',
-                        tone: 'primary',
-                        done: false,
-                      },
-                    ]);
-                  }
+                  setTimeline(prev => [
+                    ...prev,
+                    {
+                      id: `b-${newId}`,
+                      taskId: newId,
+                      day: timelineDay,
+                      dateKey: selectedDateKey,
+                      title: cleanTitle,
+                      start: finalTime,
+                      duration: '45m',
+                      tone: 'primary',
+                      done: false,
+                    },
+                  ]);
                   setPriorityInput('');
                   setPriorityTimeInput('');
-                  showToast(finalTime ? `Added "${cleanTitle}" (${finalTime}) & scheduled` : `Added "${cleanTitle}"`);
+                  showToast(finalTime ? `Added "${cleanTitle}" (${finalTime}) to Priorities & Your day` : `Added "${cleanTitle}" to Priorities & Your day`);
                 }
 
                 return (
@@ -3046,7 +3210,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 </header>
 
                 <div className="flex flex-wrap items-center gap-gutter-xs">
-                  {['Focused', 'Calm', 'Energized', 'Grateful'].map(mood => {
+                  {MOOD_OPTIONS.map(mood => {
                     const isMood = selectedMood === mood;
                     return (
                       <button
@@ -3199,6 +3363,256 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   </section>
                 );
               })()}
+
+              {/* Available AI Credits Summary */}
+              {(() => {
+                const available = aiCredits
+                  .filter(c => Number(c.remainingPct) > 0)
+                  .slice()
+                  .sort((a, b) => (Number(b.remainingPct) || 0) - (Number(a.remainingPct) || 0));
+                const resetCount = available.filter(c => Boolean(c.justReset)).length;
+                const modelCounts = available.reduce((acc, c) => {
+                  const key = String(c.model || 'Other').trim() || 'Other';
+                  acc[key] = (acc[key] || 0) + 1;
+                  return acc;
+                }, {});
+                const modelEntries = Object.entries(modelCounts).sort((a, b) => b[1] - a[1]);
+
+                return (
+                  <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
+                    <header className="flex items-center justify-between gap-gutter-sm">
+                      <div className="flex items-center gap-gutter-sm min-w-0">
+                        <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary shrink-0">
+                          <span className="material-symbols-outlined text-[18px]">bolt</span>
+                        </span>
+                        <div className="flex flex-col min-w-0">
+                          <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-lg">
+                            Available AI Models
+                          </h2>
+                          <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate" data-design-text-token="body-sm">
+                            {available.length === 0
+                              ? 'No credits ready yet'
+                              : `${available.length} ready${resetCount > 0 ? ` • ${resetCount} just reset` : ''}`}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreditTab('available');
+                          setCreditModelFilter('All');
+                          setActiveNav('credits');
+                        }}
+                        className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary hover:opacity-90 cursor-pointer shrink-0"
+                      >
+                        <span data-design-text-token="label-sm">Open</span>
+                      </button>
+                    </header>
+
+                    {modelEntries.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-gutter-xs">
+                        {modelEntries.map(([modelName, count]) => (
+                          <button
+                            key={modelName}
+                            type="button"
+                            onClick={() => {
+                              setCreditTab('available');
+                              setCreditModelFilter(modelName);
+                              setActiveNav('credits');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary font-label text-label-sm text-light-on-surface dark:text-dark-on-surface tabular-nums transition-colors cursor-pointer"
+                          >
+                            <span>{modelName}</span>
+                            <span className="text-light-primary dark:text-dark-primary font-semibold">{count}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {available.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreditTab('all');
+                          setActiveNav('credits');
+                        }}
+                        className="w-full py-gutter-sm px-gutter-md rounded-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-dark-primary transition-colors cursor-pointer"
+                      >
+                        Add your first AI credit account →
+                      </button>
+                    ) : (
+                      <div className="flex flex-col divide-y divide-light-outline-variant/50 dark:divide-dark-outline-variant/50">
+                        {available.slice(0, 4).map(item => {
+                          const pct = Math.max(0, Math.min(100, Number(item.remainingPct) || 0));
+                          const pillCls =
+                            pct >= 60
+                              ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
+                              : pct >= 25
+                                ? 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container'
+                                : 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container';
+                          const barCls =
+                            pct >= 60
+                              ? 'bg-light-success dark:bg-dark-success'
+                              : pct >= 25
+                                ? 'bg-light-warning dark:bg-dark-warning'
+                                : 'bg-light-error dark:bg-dark-error';
+
+                          return (
+                            <div key={item.id} className="py-gutter-xs flex flex-col gap-1.5">
+                              <div className="flex items-center justify-between gap-gutter-sm">
+                                <div className="min-w-0 flex items-center gap-1.5">
+                                  <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface truncate">
+                                    {item.email}
+                                  </span>
+                                  <span className="font-label text-[11px] px-1.5 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary shrink-0">
+                                    {item.model}
+                                  </span>
+                                  {item.justReset && (
+                                    <span className="font-label text-[10px] px-1.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container shrink-0">
+                                      Reset
+                                    </span>
+                                  )}
+                                </div>
+                                <span className={`font-label text-label-sm px-2 py-0.5 rounded-full tabular-nums shrink-0 ${pillCls}`}>
+                                  {pct}%
+                                </span>
+                              </div>
+                              <div className="w-full h-1 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                                <div className={`h-full rounded-full transition-all duration-progress-fill ${barCls}`} style={{ width: `${pct}%` }} />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+
+              {/* Available AI Credits Summary */}
+              {(() => {
+                const available = aiCredits
+                  .filter(c => Number(c.remainingPct) > 0)
+                  .slice()
+                  .sort((a, b) => (Number(b.remainingPct) || 0) - (Number(a.remainingPct) || 0));
+                const resetCount = available.filter(c => Boolean(c.justReset)).length;
+                const modelCounts = available.reduce((acc, c) => {
+                  const key = String(c.model || 'Other').trim() || 'Other';
+                  acc[key] = (acc[key] || 0) + 1;
+                  return acc;
+                }, {});
+                const modelEntries = Object.entries(modelCounts).sort((a, b) => b[1] - a[1]);
+
+                return (
+                  <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
+                    <header className="flex items-center justify-between gap-gutter-sm">
+                      <div className="flex items-center gap-gutter-sm min-w-0">
+                        <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary shrink-0">
+                          <span className="material-symbols-outlined text-[18px]">bolt</span>
+                        </span>
+                        <div className="flex flex-col min-w-0">
+                          <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-lg">
+                            Available AI Models
+                          </h2>
+                          <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate" data-design-text-token="body-sm">
+                            {available.length === 0
+                              ? 'No credits ready yet'
+                              : `${available.length} ready${resetCount > 0 ? ` • ${resetCount} just reset` : ''}`}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreditTab('available');
+                          setCreditModelFilter('All');
+                          setActiveNav('credits');
+                        }}
+                        className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary hover:opacity-90 cursor-pointer shrink-0"
+                      >
+                        <span data-design-text-token="label-sm">Open</span>
+                      </button>
+                    </header>
+
+                    {modelEntries.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-gutter-xs">
+                        {modelEntries.map(([modelName, count]) => (
+                          <button
+                            key={modelName}
+                            type="button"
+                            onClick={() => {
+                              setCreditTab('available');
+                              setCreditModelFilter(modelName);
+                              setActiveNav('credits');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary font-label text-label-sm text-light-on-surface dark:text-dark-on-surface tabular-nums transition-colors cursor-pointer"
+                          >
+                            <span>{modelName}</span>
+                            <span className="text-light-primary dark:text-dark-primary font-semibold">{count}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {available.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreditTab('all');
+                          setActiveNav('credits');
+                        }}
+                        className="w-full py-gutter-sm px-gutter-md rounded-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-dark-primary transition-colors cursor-pointer"
+                      >
+                        Add your first AI credit account →
+                      </button>
+                    ) : (
+                      <div className="flex flex-col divide-y divide-light-outline-variant/50 dark:divide-dark-outline-variant/50">
+                        {available.slice(0, 4).map(item => {
+                          const pct = Math.max(0, Math.min(100, Number(item.remainingPct) || 0));
+                          const pillCls =
+                            pct >= 60
+                              ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
+                              : pct >= 25
+                                ? 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container'
+                                : 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container';
+                          const barCls =
+                            pct >= 60
+                              ? 'bg-light-success dark:bg-dark-success'
+                              : pct >= 25
+                                ? 'bg-light-warning dark:bg-dark-warning'
+                                : 'bg-light-error dark:bg-dark-error';
+
+                          return (
+                            <div key={item.id} className="py-gutter-xs flex flex-col gap-1.5">
+                              <div className="flex items-center justify-between gap-gutter-sm">
+                                <div className="min-w-0 flex items-center gap-1.5">
+                                  <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface truncate">
+                                    {item.email}
+                                  </span>
+                                  <span className="font-label text-[11px] px-1.5 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary shrink-0">
+                                    {item.model}
+                                  </span>
+                                  {item.justReset && (
+                                    <span className="font-label text-[10px] px-1.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container shrink-0">
+                                      Reset
+                                    </span>
+                                  )}
+                                </div>
+                                <span className={`font-label text-label-sm px-2 py-0.5 rounded-full tabular-nums shrink-0 ${pillCls}`}>
+                                  {pct}%
+                                </span>
+                              </div>
+                              <div className="w-full h-1 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                                <div className={`h-full rounded-full transition-all duration-progress-fill ${barCls}`} style={{ width: `${pct}%` }} />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
               </div>
             </div>
           </div>
@@ -3263,17 +3677,17 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               </header>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
-                <section className="lg:col-span-8 p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+                <section className="lg:col-span-8 p-3 sm:p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-sm sm:gap-gutter-md">
                   {calendarView === 'month' && (
                     <>
-                      <div className="grid grid-cols-7 gap-gutter-xs text-center">
+                      <div className="grid grid-cols-7 gap-1 sm:gap-gutter-xs text-center">
                         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => (
-                          <span key={d} className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant py-gutter-xs" data-design-text-token="label-sm">{d}</span>
+                          <span key={d} className="font-label text-[11px] sm:text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant py-gutter-xs" data-design-text-token="label-sm">{d}</span>
                         ))}
                       </div>
-                      <div className="grid grid-cols-7 gap-gutter-xs">
+                      <div className="grid grid-cols-7 gap-1 sm:gap-gutter-xs">
                         {Array.from({ length: currentMonthStartOffset }, (_, i) => (
-                          <div key={`pad-${i}`} className="h-24 rounded-md bg-light-surface-container-low/50 dark:bg-dark-surface-container/30"></div>
+                          <div key={`pad-${i}`} className="h-[76px] sm:h-24 rounded-md bg-light-surface-container-low/50 dark:bg-dark-surface-container/30"></div>
                         ))}
                         {Array.from({ length: daysInCurrentMonth }, (_, i) => i + 1).map(day => {
                           const dayEvents = calendarEvents.filter(e => e.day === day);
@@ -3288,20 +3702,40 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                                 setSelectedDay(day);
                                 setSelectedDateKey(cellDateKey);
                               }}
-                              className={`h-24 p-gutter-xs rounded-md border text-left flex flex-col justify-between transition-all duration-state-change hover:-translate-y-0.5 hover:shadow-sm ${
+                              className={`h-[76px] sm:h-24 p-1 sm:p-gutter-xs rounded-md border text-left flex flex-col justify-between overflow-hidden transition-all duration-state-change sm:hover:-translate-y-0.5 hover:shadow-sm ${
                                 isSelected
                                   ? 'border-light-primary dark:border-dark-primary bg-light-surface-variant/60 dark:bg-dark-surface-variant/60 ring-1 ring-light-primary dark:ring-dark-primary'
                                   : 'border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-low dark:bg-dark-surface-container hover:border-light-outline dark:hover:border-dark-outline'
                               }`}
                             >
-                              <div className="flex items-center justify-between w-full">
-                                <span className={`inline-flex items-center gap-1 font-label text-label-sm tabular-nums px-1.5 py-0.5 rounded-full ${isToday ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary' : 'text-light-on-surface dark:text-dark-on-surface'}`} data-design-text-token="label-sm">
-                                  {isToday && <span className="w-1.5 h-1.5 rounded-full bg-light-on-primary dark:bg-dark-on-primary anim-pulse-dot"></span>}
+                              <div className="flex flex-col items-center gap-0.5 sm:flex-row sm:items-center sm:justify-between w-full min-w-0">
+                                <span className={`inline-flex items-center justify-center gap-1 font-label text-[12px] sm:text-label-sm tabular-nums leading-none px-1.5 py-0.5 rounded-full shrink-0 ${isToday ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary' : 'text-light-on-surface dark:text-dark-on-surface'}`} data-design-text-token="label-sm">
+                                  {isToday && <span className="hidden sm:inline-block w-1.5 h-1.5 rounded-full bg-light-on-primary dark:bg-dark-on-primary anim-pulse-dot"></span>}
                                   {day}
                                 </span>
-                                {dayMoods[day] && <span className="text-sm leading-none">{dayMoods[day]}</span>}
+                                {dayMoods[day] && (
+                                  <span className="text-[13px] sm:text-sm leading-none shrink-0">{dayMoods[day]}</span>
+                                )}
                               </div>
-                              <div className="flex flex-col gap-0.5 w-full overflow-hidden">
+
+                              {/* Mobile: crisp colored dots so events never clip to "S..." */}
+                              <div className="flex sm:hidden flex-wrap items-center justify-center gap-1 w-full pb-0.5">
+                                {dayEvents.slice(0, 4).map(ev => (
+                                  <span
+                                    key={ev.id}
+                                    className={`w-2 h-2 rounded-full shrink-0 ${getToneDotClasses(ev.tone)}`}
+                                    title={ev.title}
+                                  />
+                                ))}
+                                {dayEvents.length > 4 && (
+                                  <span className="text-[9px] font-label text-light-on-surface-variant dark:text-dark-on-surface-variant leading-none tabular-nums">
+                                    +{dayEvents.length - 4}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Tablet & Desktop: full truncated event pills */}
+                              <div className="hidden sm:flex flex-col gap-0.5 w-full overflow-hidden">
                                 {dayEvents.slice(0, 2).map(ev => (
                                   <span
                                     key={ev.id}
@@ -3474,20 +3908,23 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   </div>
 
                   <div className="flex flex-col gap-3 pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant">
-                    <div className="flex items-center gap-3 py-1">
+                    <div className="flex flex-wrap items-center gap-2.5 py-1">
                       <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mr-1" data-design-text-token="label-sm">Color:</span>
                       {[
-                        { id: 'primary', cls: 'bg-light-primary dark:bg-dark-primary' },
-                        { id: 'secondary', cls: 'bg-light-secondary dark:bg-dark-secondary' },
-                        { id: 'success', cls: 'bg-light-success dark:bg-dark-success' },
-                        { id: 'tertiary', cls: 'bg-light-warning-container dark:bg-dark-warning-container' },
+                        { id: 'sky', label: 'Blue', cls: 'bg-[#0284C7] dark:bg-[#7DD3FC]' },
+                        { id: 'indigo', label: 'Indigo', cls: 'bg-[#4F46E5] dark:bg-[#A5B4FC]' },
+                        { id: 'emerald', label: 'Emerald', cls: 'bg-[#059669] dark:bg-[#6EE7B7]' },
+                        { id: 'amber', label: 'Amber', cls: 'bg-[#D97706] dark:bg-[#FCD34D]' },
+                        { id: 'rose', label: 'Rose', cls: 'bg-[#E11D48] dark:bg-[#FDA4AF]' },
+                        { id: 'primary', label: 'Theme', cls: 'bg-light-primary dark:bg-dark-primary' },
                       ].map(t => (
                         <button
                           key={t.id}
                           type="button"
-                          aria-label={`Select ${t.id} color`}
+                          title={t.label}
+                          aria-label={`Select ${t.label} color`}
                           onClick={() => setNewEventTone(t.id)}
-                          className={`w-5 h-5 rounded-full ${t.cls} transition-transform ${newEventTone === t.id ? 'ring-2 ring-offset-2 ring-light-on-surface dark:ring-dark-on-surface' : ''}`}
+                          className={`w-6 h-6 rounded-full ${t.cls} transition-transform cursor-pointer ${newEventTone === t.id ? 'ring-2 ring-offset-2 ring-light-on-surface dark:ring-dark-on-surface dark:ring-offset-dark-surface-container-low scale-110' : 'hover:scale-105'}`}
                         />
                       ))}
                     </div>
@@ -3650,17 +4087,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         <option value="Medium">Medium priority</option>
                         <option value="Low">Low priority</option>
                       </select>
-                      <select
-                        aria-label="Schedule block"
-                        value={workTaskLane}
-                        onChange={e => setWorkTaskLane(e.target.value)}
-                        className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-gutter-xs font-label text-label-md text-light-on-surface dark:text-dark-on-surface"
-                      >
-                        <option value="none">No schedule block</option>
-                        <option value="Morning">Morning block</option>
-                        <option value="Afternoon">Afternoon block</option>
-                        <option value="Evening">Evening block</option>
-                      </select>
                       <button
                         type="button"
                         onClick={handleAddWorkTask}
@@ -3779,19 +4205,19 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                                       <span>{todayTopicLog ? `${todayTopicScore}/10` : '+1'}</span>
                                     </button>
                                   )}
-                                  {task.scheduledLane ? (
+                                  {timeline.some(b => (b.taskId === task.id || b.id === `b-${task.id}`) && (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay)) ? (
                                     <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container" data-design-text-token="label-sm">
-                                      {timelineDay} • {task.scheduledLane}
+                                      In Your day
                                     </span>
                                   ) : (
                                     <button
                                       type="button"
-                                      onClick={() => handleSendGeneralTaskToSchedule(task, inferLaneFromTime(task.time))}
+                                      onClick={() => handleSendGeneralTaskToSchedule(task)}
                                       className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container hover:bg-light-primary hover:text-light-on-primary dark:hover:bg-dark-primary dark:hover:text-dark-on-primary font-label text-label-sm transition-colors cursor-pointer"
-                                      title={`Add to ${timelineDay} schedule`}
+                                      title="Add to Your day"
                                     >
-                                      <span className="material-symbols-outlined text-[14px]">schedule_send</span>
-                                      <span data-design-text-token="label-sm">Schedule</span>
+                                      <span className="material-symbols-outlined text-[14px]">calendar_add_on</span>
+                                      <span data-design-text-token="label-sm">Add to day</span>
                                     </button>
                                   )}
                                   <button
@@ -3995,43 +4421,49 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               showToast(`Added board "${bName}" to ${activeProject.name}`);
             }
 
-            function handleSendTaskToSchedule(task, lane) {
-              const defaultStarts = { Morning: '09:30', Afternoon: '15:00', Evening: '19:30' };
+            function handleSendTaskToSchedule(task) {
+              const title = `${activeProject.name}: ${task.title}`;
+              const newTaskId = Date.now();
               const newBlock = {
-                id: `b-${Date.now()}`,
+                id: `b-${newTaskId}`,
+                taskId: newTaskId,
                 day: timelineDay,
                 dateKey: selectedDateKey,
-                lane,
-                title: `${activeProject.name}: ${task.title}`,
-                start: defaultStarts[lane] || '10:00',
+                title,
+                start: '',
                 duration: task.duration || '45m',
                 tone: 'primary',
-                done: false,
+                done: Boolean(task.done),
               };
-              setTimeline(prev => [...prev, newBlock]);
+              setTimeline(prev => {
+                if (prev.some(b => b.title === title && (b.dateKey ? b.dateKey === selectedDateKey : b.day === timelineDay))) {
+                  return prev;
+                }
+                return [...prev, newBlock];
+              });
               setTasks(prev => {
-                const exists = prev.some(t => t.title === `${activeProject.name}: ${task.title}`);
+                const exists = prev.some(t => t.title === title);
                 if (exists) return prev;
                 return [
                   {
-                    id: Date.now(),
-                    title: `${activeProject.name}: ${task.title}`,
+                    id: newTaskId,
+                    title,
                     tag: 'Work',
-                    time: defaultStarts[lane] || '10:00',
+                    time: '',
                     duration: task.duration || '45m',
                     priority: 'Medium',
-                    status: 'todo',
-                    done: task.done,
-                    scheduledLane: lane,
+                    status: task.done ? 'done' : 'todo',
+                    done: Boolean(task.done),
+                    inYourDay: true,
                   },
                   ...prev,
                 ];
               });
               updateActiveProject(p => ({
                 ...p,
-                tasks: p.tasks.map(t => (t.id === task.id ? { ...t, scheduledLane: lane } : t)),
+                tasks: p.tasks.map(t => (t.id === task.id ? { ...t, inYourDay: true } : t)),
               }));
-              showToast(`Scheduled "${task.title}" in ${timelineDay} ${lane}`);
+              showToast(`Added "${task.title}" to Your day`);
             }
 
             return (
@@ -4344,7 +4776,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
                       <div>
                         <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-md">Project Tasks &amp; Schedule</h2>
-                        <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Complete tasks or send any task directly to Today's Morning, Afternoon, or Evening block.</p>
+                        <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Complete tasks or send any task directly to Your day.</p>
                       </div>
                       <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary tabular-nums" data-design-text-token="label-sm">
                         {projPct}% done
@@ -4433,9 +4865,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                                 </span>
                                 <div className="flex items-center gap-gutter-xs">
                                   <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">{task.duration}</span>
-                                  {task.scheduledLane && (
+                                  {(task.inYourDay || task.scheduledLane) && (
                                     <span className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container" data-design-text-token="label-sm">
-                                      Today • {task.scheduledLane}
+                                      In Your day
                                     </span>
                                   )}
                                 </div>
@@ -4443,24 +4875,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             </label>
 
                             <div className="flex items-center gap-gutter-xs shrink-0 self-end sm:self-center">
-                              <select
-                                aria-label="Target schedule block"
-                                value={projectTaskTargetLane}
-                                onChange={e => setProjectTaskTargetLane(e.target.value)}
-                                className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low px-gutter-sm py-1 font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
-                              >
-                                <option value="Morning">Morning</option>
-                                <option value="Afternoon">Afternoon</option>
-                                <option value="Evening">Evening</option>
-                              </select>
                               <button
                                 type="button"
-                                onClick={() => handleSendTaskToSchedule(task, projectTaskTargetLane)}
-                                className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm"
-                                title="Move task to Today's schedule block"
+                                onClick={() => handleSendTaskToSchedule(task)}
+                                className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm cursor-pointer"
+                                title="Add task to Your day"
                               >
-                                <span className="material-symbols-outlined text-[14px]">schedule_send</span>
-                                <span data-design-text-token="label-sm">To Today</span>
+                                <span className="material-symbols-outlined text-[14px]">calendar_add_on</span>
+                                <span data-design-text-token="label-sm">To Your day</span>
                               </button>
                             </div>
                           </div>
@@ -6346,7 +6768,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     <div className="flex flex-col gap-gutter-xs">
                       <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-sm">2. How did today feel?</span>
                       <div className="flex flex-wrap items-center gap-gutter-xs">
-                        {['Focused', 'Calm', 'Energized', 'Grateful', 'Reflective', 'Cozy', 'Tired', 'Stressed', 'Anxious', 'Frustrated', 'Low', 'Overwhelmed', 'Numb'].map(mood => (
+                        {MOOD_OPTIONS.map(mood => (
                           <button
                             key={mood}
                             type="button"
@@ -6620,7 +7042,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 
                             {/* Edit mood */}
                             <div className="flex flex-wrap gap-1.5">
-                              {['Focused', 'Calm', 'Energized', 'Grateful', 'Reflective', 'Cozy', 'Tired', 'Stressed', 'Anxious', 'Frustrated', 'Low', 'Overwhelmed', 'Numb'].map(mood => (
+                              {MOOD_OPTIONS.map(mood => (
                                 <button
                                   key={`edit-mood-${mood}`}
                                   type="button"
@@ -6782,6 +7204,687 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     })}
                   </div>
                 </section>
+              </div>
+            );
+          })()}
+
+          {/* AI CREDITS TRACKER VIEW */}
+          {activeNav === 'credits' && (() => {
+            function formatResetCountdown(isoStr) {
+              if (!isoStr) return 'No reset set';
+              const target = new Date(isoStr).getTime();
+              if (!Number.isFinite(target)) return 'Invalid time';
+              const diff = target - now.getTime();
+              if (diff <= 0) return 'Resetting now...';
+              const totalSec = Math.floor(diff / 1000);
+              const days = Math.floor(totalSec / 86400);
+              const hrs = Math.floor((totalSec % 86400) / 3600);
+              const mins = Math.floor((totalSec % 3600) / 60);
+              const secs = totalSec % 60;
+              if (days > 0) return `${days}d ${hrs}h ${mins}m left`;
+              if (hrs > 0) return `${hrs}h ${mins}m left`;
+              return `${mins}m ${String(secs).padStart(2, '0')}s left`;
+            }
+
+            function formatResetDateLabel(isoStr) {
+              if (!isoStr) return '';
+              const d = new Date(isoStr);
+              if (Number.isNaN(d.getTime())) return '';
+              return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+            }
+
+            function getPctTone(pct) {
+              if (pct >= 60) {
+                return {
+                  bar: 'bg-light-success dark:bg-dark-success',
+                  pill: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+                };
+              }
+              if (pct >= 25) {
+                return {
+                  bar: 'bg-light-warning dark:bg-dark-warning',
+                  pill: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container',
+                };
+              }
+              return {
+                bar: 'bg-light-error dark:bg-dark-error',
+                pill: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
+              };
+            }
+
+            function handleAddCreditAccount(e) {
+              if (e) e.preventDefault();
+              const email = creditEmailInput.trim();
+              if (!email) {
+                showToast('Please enter an email ID');
+                return;
+              }
+              const model = creditModelInput.trim();
+              if (!model) {
+                showToast('Please enter a model / tool name');
+                return;
+              }
+              const pct = Math.max(0, Math.min(100, Number(creditPctInput) || 0));
+              const resolvedResetAt = creditResetInput || (creditRepeatWeekly ? toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000) : '');
+              const record = {
+                id: `cred-${Date.now()}`,
+                email,
+                model,
+                remainingPct: pct,
+                resetAt: resolvedResetAt,
+                repeatWeekly: Boolean(creditRepeatWeekly),
+                notes: creditNotesInput.trim(),
+                lastResetAt: '',
+                justReset: false,
+              };
+              setAiCredits(prev => [record, ...prev]);
+              setCreditEmailInput('');
+              setCreditModelInput('');
+              setCreditPctInput(100);
+              setCreditResetInput('');
+              setCreditNotesInput('');
+              showToast(`Added ${email} (${model})`);
+            }
+
+            function handleUpdateCreditPct(id, nextPct) {
+              const clamped = Math.max(0, Math.min(100, Math.round(Number(nextPct) || 0)));
+              setAiCredits(prev =>
+                prev.map(c => (c.id === id ? { ...c, remainingPct: clamped, justReset: clamped === 100 ? c.justReset : false } : c))
+              );
+            }
+
+            function handleManualResetCredit(id) {
+              const target = aiCredits.find(c => c.id === id);
+              if (!target) return;
+              const nextResetAt = target.repeatWeekly
+                ? toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000)
+                : '';
+              setAiCredits(prev =>
+                prev.map(c =>
+                  c.id === id
+                    ? { ...c, remainingPct: 100, resetAt: nextResetAt, lastResetAt: new Date().toISOString(), justReset: true }
+                    : c
+                )
+              );
+              showToast(`Reset ${target.email} (${target.model}) to 100%${target.repeatWeekly ? ' • next reset in 7d' : ''}`);
+            }
+
+            function handleDeleteCredit(id) {
+              setAiCredits(prev => prev.filter(c => c.id !== id));
+              if (editingCreditId === id) setEditingCreditId(null);
+              showToast('Account removed');
+            }
+
+            function handleStartEditCredit(item) {
+              setEditingCreditId(item.id);
+              setEditCreditDraft({
+                email: item.email,
+                model: item.model,
+                remainingPct: item.remainingPct,
+                resetAt: item.resetAt || '',
+                repeatWeekly: Boolean(item.repeatWeekly),
+                notes: item.notes || '',
+              });
+            }
+
+            function handleSaveEditCredit(id) {
+              const email = editCreditDraft.email.trim();
+              if (!email) return;
+              setAiCredits(prev =>
+                prev.map(c =>
+                  c.id === id
+                    ? {
+                        ...c,
+                        email,
+                        model: editCreditDraft.model.trim() || c.model,
+                        remainingPct: Math.max(0, Math.min(100, Math.round(Number(editCreditDraft.remainingPct) || 0))),
+                        resetAt: editCreditDraft.resetAt || '',
+                        repeatWeekly: Boolean(editCreditDraft.repeatWeekly),
+                        notes: editCreditDraft.notes.trim(),
+                      }
+                    : c
+                )
+              );
+              setEditingCreditId(null);
+              showToast('Updated account');
+            }
+
+            const allModels = Array.from(
+              new Set(aiCredits.map(c => String(c.model || '').trim()).filter(Boolean))
+            );
+            const availableCredits = aiCredits.filter(c => Number(c.remainingPct) > 0);
+            const recentlyResetCredits = aiCredits.filter(c => Boolean(c.justReset));
+            const avgCreditPct = aiCredits.length > 0
+              ? Math.round(aiCredits.reduce((sum, c) => sum + (Number(c.remainingPct) || 0), 0) / aiCredits.length)
+              : 0;
+
+            const baseList = creditTab === 'available' ? availableCredits : aiCredits;
+            const filteredList = baseList
+              .filter(c => (creditModelFilter === 'All' ? true : c.model.toLowerCase() === creditModelFilter.toLowerCase()))
+              .slice()
+              .sort((a, b) => {
+                if (creditSortBy === 'pct-asc') return (Number(a.remainingPct) || 0) - (Number(b.remainingPct) || 0);
+                if (creditSortBy === 'model-asc') return String(a.model).localeCompare(String(b.model));
+                if (creditSortBy === 'reset-soon') {
+                  const ta = a.resetAt ? new Date(a.resetAt).getTime() : Infinity;
+                  const tb = b.resetAt ? new Date(b.resetAt).getTime() : Infinity;
+                  return ta - tb;
+                }
+                return (Number(b.remainingPct) || 0) - (Number(a.remainingPct) || 0);
+              });
+
+            function renderCreditCard(item, showResetBadge = true) {
+              const pct = Math.max(0, Math.min(100, Number(item.remainingPct) || 0));
+              const tone = getPctTone(pct);
+              const isEditing = editingCreditId === item.id;
+
+              return (
+                <article
+                  key={item.id}
+                  className={`p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border flex flex-col gap-gutter-sm transition-all ${
+                    item.justReset
+                      ? 'border-light-success dark:border-dark-success shadow-sm'
+                      : 'border-light-outline-variant dark:border-dark-outline-variant'
+                  }`}
+                >
+                  {isEditing ? (
+                    <div className="flex flex-col gap-gutter-sm">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-xs">
+                        <input
+                          type="email"
+                          value={editCreditDraft.email}
+                          onChange={e => setEditCreditDraft(prev => ({ ...prev, email: e.target.value }))}
+                          placeholder="Email ID"
+                          className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                        />
+                        <input
+                          type="text"
+                          value={editCreditDraft.model}
+                          onChange={e => setEditCreditDraft(prev => ({ ...prev, model: e.target.value }))}
+                          placeholder="Model (e.g. Antigravity)"
+                          className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={editCreditDraft.remainingPct}
+                          onChange={e => setEditCreditDraft(prev => ({ ...prev, remainingPct: e.target.value }))}
+                          placeholder="Remaining %"
+                          className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface tabular-nums"
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="datetime-local"
+                            value={editCreditDraft.resetAt}
+                            onChange={e => setEditCreditDraft(prev => ({ ...prev, resetAt: e.target.value }))}
+                            aria-label="Reset date and time"
+                            className="flex-1 min-w-0 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditCreditDraft(prev => ({
+                                ...prev,
+                                resetAt: toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000),
+                                repeatWeekly: true,
+                              }))
+                            }
+                            className="px-2.5 py-1.5 rounded-md bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary font-label text-label-sm shrink-0 cursor-pointer"
+                            title="Set reset to 1 week from now"
+                          >
+                            +7d
+                          </button>
+                        </div>
+                      </div>
+                      <label className="inline-flex items-center gap-2 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant cursor-pointer w-fit">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editCreditDraft.repeatWeekly)}
+                          onChange={e => setEditCreditDraft(prev => ({ ...prev, repeatWeekly: e.target.checked }))}
+                          className="rounded border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary"
+                        />
+                        <span>Repeat weekly (auto-roll +7 days after each reset)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={editCreditDraft.notes}
+                        onChange={e => setEditCreditDraft(prev => ({ ...prev, notes: e.target.value }))}
+                        placeholder="Notes (optional)"
+                        className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                      />
+                      <div className="flex items-center gap-gutter-xs">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveEditCredit(item.id)}
+                          className="px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm cursor-pointer"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingCreditId(null)}
+                          className="px-gutter-md py-1 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-start justify-between gap-gutter-sm">
+                        <div className="flex flex-col gap-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-gutter-xs">
+                            <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-sm">
+                              {item.email}
+                            </span>
+                            <span className="font-label text-label-sm px-2 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary">
+                              {item.model}
+                            </span>
+                            {item.repeatWeekly && (
+                              <span className="inline-flex items-center gap-0.5 font-label text-[11px] px-2 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                <span className="material-symbols-outlined text-[12px]">repeat</span>
+                                Weekly
+                              </span>
+                            )}
+                            {showResetBadge && item.justReset && (
+                              <span className="inline-flex items-center gap-1 font-label text-[11px] px-2 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container">
+                                <span className="material-symbols-outlined text-[12px]">restart_alt</span>
+                                Reset • Ready
+                              </span>
+                            )}
+                          </div>
+                          {item.notes && (
+                            <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                              {item.notes}
+                            </span>
+                          )}
+                        </div>
+                        <span className={`font-label text-label-md px-gutter-sm py-0.5 rounded-full tabular-nums shrink-0 ${tone.pill}`}>
+                          {pct}%
+                        </span>
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-progress-fill ${tone.bar}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+
+                      {/* Reset info + quick controls */}
+                      <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                        <div className="flex items-center gap-1.5 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                          <span className="material-symbols-outlined text-[15px]">schedule</span>
+                          {item.resetAt ? (
+                            <span>
+                              {formatResetCountdown(item.resetAt)} • {formatResetDateLabel(item.resetAt)}
+                            </span>
+                          ) : item.lastResetAt ? (
+                            <span>Last reset {formatResetDateLabel(item.lastResetAt)}</span>
+                          ) : (
+                            <span>No reset scheduled</span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateCreditPct(item.id, pct - 10)}
+                            className="px-2 py-0.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-dark-primary cursor-pointer"
+                            title="Subtract 10%"
+                          >
+                            -10%
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateCreditPct(item.id, pct + 10)}
+                            className="px-2 py-0.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-dark-primary cursor-pointer"
+                            title="Add 10%"
+                          >
+                            +10%
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleManualResetCredit(item.id)}
+                            className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-label text-label-sm hover:opacity-90 cursor-pointer"
+                            title="Reset to 100%"
+                          >
+                            <span className="material-symbols-outlined text-[13px]">refresh</span>
+                            Reset
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditCredit(item)}
+                            className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                            aria-label={`Edit ${item.email}`}
+                          >
+                            <span className="material-symbols-outlined text-[15px]">edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCredit(item.id)}
+                            className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 cursor-pointer"
+                            aria-label={`Delete ${item.email}`}
+                          >
+                            <span className="material-symbols-outlined text-[15px]">delete</span>
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </article>
+              );
+            }
+
+            return (
+              <div className="flex flex-col gap-gutter-lg anim-enter">
+                <header className="flex flex-wrap items-end justify-between gap-gutter-md">
+                  <div className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm text-light-primary dark:text-dark-primary" data-design-text-token="label-sm">
+                      ACCOUNTS &amp; QUOTAS
+                    </span>
+                    <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="display-lg">
+                      AI Credits
+                    </h1>
+                  </div>
+                  <div
+                    role="tablist"
+                    aria-label="Credits sections"
+                    className="inline-flex items-center p-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={creditTab === 'available'}
+                      onClick={() => setCreditTab('available')}
+                      className={`inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-full font-label text-label-sm transition-all cursor-pointer ${
+                        creditTab === 'available'
+                          ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                          : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[16px]">bolt</span>
+                      <span>Available ({availableCredits.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={creditTab === 'all'}
+                      onClick={() => setCreditTab('all')}
+                      className={`inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-full font-label text-label-sm transition-all cursor-pointer ${
+                        creditTab === 'all'
+                          ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shadow-sm'
+                          : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[16px]">add_circle</span>
+                      <span>Add &amp; All ({aiCredits.length})</span>
+                    </button>
+                  </div>
+                </header>
+
+                {/* Summary Stats */}
+                <section className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+                  <div className="p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-0.5">
+                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Total accounts</span>
+                    <span className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums">{aiCredits.length}</span>
+                  </div>
+                  <div className="p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-0.5">
+                    <span className="font-label text-label-sm text-light-success dark:text-dark-success">Ready / Available</span>
+                    <span className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums">{availableCredits.length}</span>
+                  </div>
+                  <div className="p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-0.5">
+                    <span className="font-label text-label-sm text-light-primary dark:text-dark-primary">Recently reset</span>
+                    <span className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums">{recentlyResetCredits.length}</span>
+                  </div>
+                  <div className="p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-0.5">
+                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Avg remaining</span>
+                    <span className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums">{avgCreditPct}%</span>
+                  </div>
+                </section>
+
+                {/* Model Filter & Sort Bar */}
+                <section className="flex flex-wrap items-center justify-between gap-gutter-sm p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="flex flex-wrap items-center gap-gutter-xs">
+                    {['All', ...allModels].map(m => {
+                      const active = creditModelFilter === m;
+                      const count = m === 'All'
+                        ? baseList.length
+                        : baseList.filter(c => c.model.toLowerCase() === m.toLowerCase()).length;
+                      if (m !== 'All' && count === 0) return null;
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setCreditModelFilter(m)}
+                          className={`px-gutter-sm py-1 rounded-full font-label text-label-sm transition-all cursor-pointer tabular-nums ${
+                            active
+                              ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                              : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary'
+                          }`}
+                        >
+                          {m} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <select
+                    aria-label="Sort credits"
+                    value={creditSortBy}
+                    onChange={e => setCreditSortBy(e.target.value)}
+                    className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-1 font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
+                  >
+                    <option value="pct-desc">Sort: Highest %</option>
+                    <option value="pct-asc">Sort: Lowest %</option>
+                    <option value="reset-soon">Sort: Soonest reset</option>
+                    <option value="model-asc">Sort: Model (A–Z)</option>
+                  </select>
+                </section>
+
+                {/* SECTION 1: AVAILABLE / READY CREDITS */}
+                {creditTab === 'available' && (
+                  <div className="flex flex-col gap-gutter-lg">
+                    {recentlyResetCredits.length > 0 && (
+                      <section className="p-gutter-lg rounded-lg bg-light-success-container/25 dark:bg-dark-success-container/20 border border-light-success/40 dark:border-dark-success/40 flex flex-col gap-gutter-md">
+                        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                          <div className="flex items-center gap-gutter-xs">
+                            <span className="material-symbols-outlined text-[20px] text-light-success dark:text-dark-success">restart_alt</span>
+                            <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                              Reset &amp; Ready ({recentlyResetCredits.length})
+                            </h2>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setAiCredits(prev => prev.map(c => ({ ...c, justReset: false })))}
+                            className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary cursor-pointer"
+                          >
+                            Clear badges
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+                          {recentlyResetCredits
+                            .filter(c => (creditModelFilter === 'All' ? true : c.model.toLowerCase() === creditModelFilter.toLowerCase()))
+                            .map(item => renderCreditCard(item, true))}
+                        </div>
+                      </section>
+                    )}
+
+                    <section className="flex flex-col gap-gutter-md">
+                      <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">
+                        Ready to use
+                      </h2>
+                      {filteredList.length === 0 ? (
+                        <div className="p-gutter-xl rounded-lg border border-dashed border-light-outline-variant dark:border-dark-outline-variant flex flex-col items-center justify-center gap-gutter-sm text-center">
+                          <span className="material-symbols-outlined text-[32px] text-light-on-surface-variant dark:text-dark-on-surface-variant opacity-60">bolt</span>
+                          <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            No available credits matching this filter yet.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setCreditTab('all')}
+                            className="px-gutter-md py-1.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm cursor-pointer"
+                          >
+                            Add an account
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+                          {filteredList.map(item => renderCreditCard(item, true))}
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                )}
+
+                {/* SECTION 2: ADD & SEE ALL ACCOUNTS */}
+                {creditTab === 'all' && (
+                  <div className="flex flex-col gap-gutter-lg">
+                    <form
+                      onSubmit={handleAddCreditAccount}
+                      className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md"
+                    >
+                      <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                        Add account credit
+                      </h2>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-sm">
+                        <label className="flex flex-col gap-1">
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Email ID</span>
+                          <input
+                            type="email"
+                            required
+                            value={creditEmailInput}
+                            onChange={e => setCreditEmailInput(e.target.value)}
+                            placeholder="name@example.com"
+                            className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-2 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                          />
+                        </label>
+
+                        <label className="flex flex-col gap-1">
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Model / Tool</span>
+                          <input
+                            type="text"
+                            required
+                            list="ai-credit-models-list"
+                            value={creditModelInput}
+                            onChange={e => setCreditModelInput(e.target.value)}
+                            placeholder="e.g. Antigravity, Codex, Claude..."
+                            className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-2 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                          />
+                          <datalist id="ai-credit-models-list">
+                            {allModels.map(m => (
+                              <option key={m} value={m} />
+                            ))}
+                          </datalist>
+                        </label>
+
+                        <label className="flex flex-col gap-1">
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                            Credit remaining: {creditPctInput}%
+                          </span>
+                          <div className="flex items-center gap-gutter-xs">
+                            <input
+                              type="range"
+                              min="0"
+                              max="100"
+                              value={creditPctInput}
+                              onChange={e => setCreditPctInput(Number(e.target.value))}
+                              className="flex-1 accent-light-primary dark:accent-dark-primary"
+                            />
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              value={creditPctInput}
+                              onChange={e => setCreditPctInput(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                              className="w-16 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-2 py-1 font-label text-label-sm tabular-nums text-light-on-surface dark:text-dark-on-surface"
+                            />
+                          </div>
+                        </label>
+
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center justify-between gap-gutter-xs">
+                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Reset date &amp; time</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCreditResetInput(toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000));
+                                setCreditRepeatWeekly(true);
+                                showToast('Set weekly reset (+7 days from now)');
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary font-label text-[11px] hover:opacity-90 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[12px]">repeat</span>
+                              Weekly (+7d)
+                            </button>
+                          </div>
+                          <input
+                            type="datetime-local"
+                            value={creditResetInput}
+                            onChange={e => setCreditResetInput(e.target.value)}
+                            className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-2 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                          />
+                          <label className="inline-flex items-center gap-1.5 font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant cursor-pointer pt-0.5">
+                            <input
+                              type="checkbox"
+                              checked={creditRepeatWeekly}
+                              onChange={e => {
+                                const checked = e.target.checked;
+                                setCreditRepeatWeekly(checked);
+                                if (checked && !creditResetInput) {
+                                  setCreditResetInput(toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000));
+                                }
+                              }}
+                              className="rounded border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary"
+                            />
+                            <span>Default to weekly reset (auto-roll to next week)</span>
+                          </label>
+                        </div>
+
+                        <label className="flex flex-col gap-1">
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Notes (optional)</span>
+                          <input
+                            type="text"
+                            value={creditNotesInput}
+                            onChange={e => setCreditNotesInput(e.target.value)}
+                            placeholder="e.g. Personal Pro plan"
+                            className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-2 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-gutter-sm">
+                        <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          When reset time arrives, the account auto-resets to 100% and moves into Reset &amp; Ready.
+                        </span>
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1.5 px-gutter-lg py-2 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md hover:shadow-md transition-all shrink-0 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">add</span>
+                          <span>Add account</span>
+                        </button>
+                      </div>
+                    </form>
+
+                    <section className="flex flex-col gap-gutter-md">
+                      <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">
+                        All accounts ({filteredList.length})
+                      </h2>
+                      {filteredList.length === 0 ? (
+                        <div className="p-gutter-lg rounded-lg border border-dashed border-light-outline-variant dark:border-dark-outline-variant text-center font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          No accounts saved yet. Add your first email above.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+                          {filteredList.map(item => renderCreditCard(item, true))}
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -6993,6 +8096,98 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
 }
 
 
+function DaybookLoader() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label="Loading Daybook"
+      className="relative min-h-screen overflow-hidden flex flex-col items-center justify-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface px-gutter-lg select-none"
+    >
+      {/* Ambient floating shapes — warm sunlit glow in light mode, starry indigo/plum glow in dark mode */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -top-24 -left-24 w-80 h-80 rounded-full bg-light-surface-variant/70 dark:bg-dark-primary-container/25 blur-3xl anim-drift" />
+        <div className="absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-light-warning-container/60 dark:bg-dark-secondary-container/20 blur-3xl anim-drift-reverse" />
+        <div className="absolute top-1/3 right-1/4 w-44 h-44 rounded-full bg-light-success-container/40 dark:bg-dark-primary/10 blur-2xl anim-float" />
+      </div>
+
+      {/* Center Emblem + Orbital Animation */}
+      <div className="relative flex flex-col items-center gap-gutter-lg z-10 anim-enter">
+        <div className="relative w-32 h-32 flex items-center justify-center">
+          {/* Outer breathing halo */}
+          <div className="absolute inset-2 rounded-full bg-light-primary/15 dark:bg-dark-primary/20 blur-xl loader-halo" />
+
+          {/* Outer rotating dotted orbit ring */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 128 128"
+            className="absolute inset-0 w-full h-full loader-orbit"
+          >
+            <circle
+              cx="64"
+              cy="64"
+              r="56"
+              fill="none"
+              strokeWidth="1.5"
+              strokeDasharray="6 10"
+              strokeLinecap="round"
+              className="stroke-light-primary/35 dark:stroke-dark-primary/45"
+            />
+            <circle cx="64" cy="8" r="4" className="fill-light-primary dark:fill-dark-primary" />
+            <circle cx="112" cy="92" r="2.5" className="fill-light-secondary dark:fill-dark-secondary" />
+          </svg>
+
+          {/* Inner counter-rotating orbit ring */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 128 128"
+            className="absolute inset-0 w-full h-full loader-orbit-slow"
+          >
+            <circle
+              cx="64"
+              cy="64"
+              r="43"
+              fill="none"
+              strokeWidth="1.5"
+              strokeDasharray="18 22"
+              strokeLinecap="round"
+              className="stroke-light-secondary/30 dark:stroke-dark-secondary/40"
+            />
+            <circle cx="21" cy="64" r="2.5" className="fill-light-tertiary dark:fill-dark-primary-container" />
+          </svg>
+
+          {/* Elevated Daybook Badge */}
+          <div className="relative w-16 h-16 rounded-2xl bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center shadow-lg ring-4 ring-light-surface-container-lowest/80 dark:ring-dark-surface-container-low/90 loader-breath">
+            <span className="material-symbols-outlined text-[30px]" style={{ fontVariationSettings: "'FILL' 1" }}>
+              book_2
+            </span>
+          </div>
+        </div>
+
+        {/* Title & Animated Loading Indicator */}
+        <div className="flex flex-col items-center gap-gutter-xs text-center">
+          <h1 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tracking-tight">
+            Daybook
+          </h1>
+          <div className="flex items-center gap-1.5 font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span>Preparing your workspace</span>
+            <span className="inline-flex items-center gap-0.5 ml-0.5" aria-hidden="true">
+              <span className="w-1 h-1 rounded-full bg-light-primary dark:bg-dark-primary loader-dot-1" />
+              <span className="w-1 h-1 rounded-full bg-light-primary dark:bg-dark-primary loader-dot-2" />
+              <span className="w-1 h-1 rounded-full bg-light-primary dark:bg-dark-primary loader-dot-3" />
+            </span>
+          </div>
+        </div>
+
+        {/* Shimmering Progress Track */}
+        <div className="w-48 h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden border border-light-outline-variant/40 dark:border-dark-outline-variant/40">
+          <div className="w-2/5 h-full rounded-full bg-gradient-to-r from-light-primary via-light-secondary to-light-primary dark:from-dark-primary dark:via-dark-secondary dark:to-dark-primary loader-shimmer" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AuthShell() {
   const [auth, setAuth] = useState(null);
   const [checking, setChecking] = useState(true);
@@ -7032,11 +8227,7 @@ function AuthShell() {
   }
 
   if (checking) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-light-surface dark:bg-dark-surface text-light-on-surface-variant dark:text-dark-on-surface-variant font-body text-body-md">
-        Loading Daybook...
-      </div>
-    );
+    return <DaybookLoader />;
   }
 
   if (!auth) {

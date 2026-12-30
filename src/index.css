@@ -44,8 +44,44 @@
 .anim-toast { animation: toastIn 220ms cubic-bezier(0.2, 0, 0, 1) both; }
 .anim-pulse-dot { animation: pulseRing 2.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 
+@keyframes loaderOrbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes loaderOrbitReverse {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+@keyframes loaderBreath {
+  0%, 100% { transform: scale(1); opacity: 0.92; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+@keyframes loaderHalo {
+  0%, 100% { transform: scale(0.92); opacity: 0.35; }
+  50% { transform: scale(1.16); opacity: 0.65; }
+}
+@keyframes loaderShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+@keyframes loaderDotBounce {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
+  40% { transform: translateY(-4px); opacity: 1; }
+}
+
+.loader-orbit { animation: loaderOrbit 7s linear infinite; }
+.loader-orbit-slow { animation: loaderOrbitReverse 11s linear infinite; }
+.loader-breath { animation: loaderBreath 2.6s ease-in-out infinite; }
+.loader-halo { animation: loaderHalo 3.2s ease-in-out infinite; }
+.loader-shimmer { animation: loaderShimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.loader-dot-1 { animation: loaderDotBounce 1.2s ease-in-out infinite; }
+.loader-dot-2 { animation: loaderDotBounce 1.2s ease-in-out 0.16s infinite; }
+.loader-dot-3 { animation: loaderDotBounce 1.2s ease-in-out 0.32s infinite; }
+
 @media (prefers-reduced-motion: reduce) {
-  .anim-float, .anim-drift, .anim-drift-reverse, .anim-spin-slow, .anim-enter, .anim-toast, .anim-pulse-dot {
+  .anim-float, .anim-drift, .anim-drift-reverse, .anim-spin-slow, .anim-enter, .anim-toast, .anim-pulse-dot,
+  .loader-orbit, .loader-orbit-slow, .loader-breath, .loader-halo, .loader-shimmer,
+  .loader-dot-1, .loader-dot-2, .loader-dot-3 {
     animation: none !important;
   }
   *, *::before, *::after {
