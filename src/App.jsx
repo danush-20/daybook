@@ -52,6 +52,88 @@ const MOOD_OPTIONS = [
   'Numb',
 ];
 
+function renderModelIcon(modelName, size = 14) {
+  const key = String(modelName || '').trim().toLowerCase();
+  const style = { width: size, height: size };
+
+  if (key.includes('antigravity') || key.includes('agy')) {
+    return (
+      <svg viewBox="0 0 24 24" style={style} className="shrink-0" aria-hidden="true">
+        <defs>
+          <linearGradient id="agy-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#7C3AED" />
+            <stop offset="100%" stopColor="#EC4899" />
+          </linearGradient>
+        </defs>
+        <path d="M12 2L4.5 20.2a.8.8 0 0 0 1.1.9L12 17.6l6.4 3.5a.8.8 0 0 0 1.1-.9L12 2z" fill="url(#agy-grad)" />
+        <circle cx="12" cy="11.2" r="2" fill="#FFFFFF" opacity="0.9" />
+      </svg>
+    );
+  }
+  if (key.includes('chatgpt') || key.includes('openai') || key.includes('gpt')) {
+    return (
+      <svg viewBox="0 0 24 24" style={style} className="shrink-0 text-[#10A37F] dark:text-[#6EE7B7]" fill="currentColor" aria-hidden="true">
+        <path d="M22.28 9.82a5.98 5.98 0 0 0-.52-4.91 6.05 6.05 0 0 0-6.51-2.9A6.06 6.06 0 0 0 4.98 4.18a5.98 5.98 0 0 0-4 2.9 6.05 6.05 0 0 0 .74 7.1 5.98 5.98 0 0 0 .51 4.91 6.05 6.05 0 0 0 6.51 2.9A5.98 5.98 0 0 0 13.26 24a6.06 6.06 0 0 0 5.77-4.2 5.99 5.99 0 0 0 4-2.9 6.06 6.06 0 0 0-.75-7.08zm-9.02 12.6a4.47 4.47 0 0 1-2.88-1.04l.14-.08 4.78-2.76a.8.8 0 0 0 .39-.68v-6.74l2.02 1.17a.07.07 0 0 1 .04.05v5.58a4.5 4.5 0 0 1-4.49 4.5zm-9.66-4.13a4.47 4.47 0 0 1-.54-3.01l.14.08 4.78 2.76a.77.77 0 0 0 .78 0l5.84-3.37v2.33a.08.08 0 0 1-.03.06L9.74 19.95a4.5 4.5 0 0 1-6.14-1.65zM2.34 7.9A4.48 4.48 0 0 1 4.68 5.93V11.6a.77.77 0 0 0 .39.68l5.81 3.35-2.02 1.17a.08.08 0 0 1-.07 0l-4.83-2.79A4.5 4.5 0 0 1 2.34 7.9zm16.6 3.86L13.1 8.36l2.02-1.16a.08.08 0 0 1 .07 0l4.83 2.79a4.49 4.49 0 0 1-.68 8.1v-5.67a.79.79 0 0 0-.4-.66zm2.01-3.02l-.14-.09-4.77-2.78a.78.78 0 0 0-.79 0L9.41 9.23V6.9a.07.07 0 0 1 .03-.06l4.83-2.79a4.5 4.5 0 0 1 6.68 4.66zM8.31 12.86l-2.02-1.16a.08.08 0 0 1-.04-.06V6.07a4.5 4.5 0 0 1 7.38-3.45l-.14.08-4.78 2.76a.8.8 0 0 0-.39.68zm1.1-2.36l2.6-1.5 2.6 1.5v3l-2.6 1.5-2.6-1.5z" />
+      </svg>
+    );
+  }
+  if (key.includes('gemini') || key.includes('google')) {
+    return (
+      <svg viewBox="0 0 24 24" style={style} className="shrink-0" aria-hidden="true">
+        <defs>
+          <linearGradient id="gem-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#4285F4" />
+            <stop offset="55%" stopColor="#8B5CF6" />
+            <stop offset="100%" stopColor="#EC4899" />
+          </linearGradient>
+        </defs>
+        <path d="M12 2c.5 5.4 4.6 9.5 10 10-5.4.5-9.5 4.6-10 10-.5-5.4-4.6-9.5-10-10 5.4-.5 9.5-4.6 10-10z" fill="url(#gem-grad)" />
+      </svg>
+    );
+  }
+  if (key.includes('codex')) {
+    return (
+      <svg viewBox="0 0 24 24" style={style} className="shrink-0 text-[#0F766E] dark:text-[#5EEAD4]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <polyline points="8 7 3 12 8 17" />
+        <polyline points="16 7 21 12 16 17" />
+        <line x1="14" y1="5" x2="10" y2="19" />
+      </svg>
+    );
+  }
+  if (key.includes('claude') || key.includes('anthropic')) {
+    return (
+      <svg viewBox="0 0 24 24" style={style} className="shrink-0 text-[#D97757] dark:text-[#FDBA74]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+        <line x1="12" y1="3" x2="12" y2="21" />
+        <line x1="3" y1="12" x2="21" y2="12" />
+        <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+        <line x1="18.4" y1="5.6" x2="5.6" y2="18.4" />
+      </svg>
+    );
+  }
+  if (key.includes('cursor')) {
+    return (
+      <svg viewBox="0 0 24 24" style={style} className="shrink-0 text-[#334155] dark:text-[#E2E8F0]" fill="currentColor" aria-hidden="true">
+        <path d="M5 3l14 9-6.2 1.6L9.8 20 5 3z" />
+      </svg>
+    );
+  }
+  if (key.includes('copilot') || key.includes('github')) {
+    return (
+      <svg viewBox="0 0 24 24" style={style} className="shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4" y="7" width="16" height="11" rx="4" />
+        <circle cx="9.5" cy="12.5" r="1.2" fill="currentColor" />
+        <circle cx="14.5" cy="12.5" r="1.2" fill="currentColor" />
+        <path d="M12 4v3" />
+      </svg>
+    );
+  }
+  return (
+    <span className="material-symbols-outlined shrink-0 text-light-primary dark:text-dark-primary" style={{ fontSize: size }} aria-hidden="true">
+      bolt
+    </span>
+  );
+}
+
 function ProjectWhiteboardCanvas({ boardId, sketchDataUrl, onSaveSketch, darkMode }) {
   const canvasRef = useRef(null);
   const isDrawingRef = useRef(false);
@@ -401,21 +483,16 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
       return Number.isFinite(t) && t <= nowMs;
     });
     if (due.length === 0) return;
-    const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
     setAiCredits(prev =>
       prev.map(c => {
         if (!c.resetAt) return c;
-        let t = new Date(c.resetAt).getTime();
+        const t = new Date(c.resetAt).getTime();
         if (!Number.isFinite(t) || t > nowMs) return c;
-        let nextResetAt = '';
-        if (c.repeatWeekly) {
-          while (t <= nowMs) t += WEEK_MS;
-          nextResetAt = toLocalDateTimeInput(t);
-        }
+        // Reset back to 100% and clear resetAt so rolling 7-day window waits until first use
         return {
           ...c,
           remainingPct: 100,
-          resetAt: nextResetAt,
+          resetAt: '',
           lastResetAt: new Date(nowMs).toISOString(),
           justReset: true,
         };
@@ -3420,8 +3497,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                               setCreditModelFilter(modelName);
                               setActiveNav('credits');
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary font-label text-label-sm text-light-on-surface dark:text-dark-on-surface tabular-nums transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary font-label text-label-sm text-light-on-surface dark:text-dark-on-surface tabular-nums transition-colors cursor-pointer"
                           >
+                            {renderModelIcon(modelName, 14)}
                             <span>{modelName}</span>
                             <span className="text-light-primary dark:text-dark-primary font-semibold">{count}</span>
                           </button>
@@ -3464,133 +3542,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                                   <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface truncate">
                                     {item.email}
                                   </span>
-                                  <span className="font-label text-[11px] px-1.5 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary shrink-0">
-                                    {item.model}
-                                  </span>
-                                  {item.justReset && (
-                                    <span className="font-label text-[10px] px-1.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container shrink-0">
-                                      Reset
-                                    </span>
-                                  )}
-                                </div>
-                                <span className={`font-label text-label-sm px-2 py-0.5 rounded-full tabular-nums shrink-0 ${pillCls}`}>
-                                  {pct}%
-                                </span>
-                              </div>
-                              <div className="w-full h-1 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
-                                <div className={`h-full rounded-full transition-all duration-progress-fill ${barCls}`} style={{ width: `${pct}%` }} />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </section>
-                );
-              })()}
-
-              {/* Available AI Credits Summary */}
-              {(() => {
-                const available = aiCredits
-                  .filter(c => Number(c.remainingPct) > 0)
-                  .slice()
-                  .sort((a, b) => (Number(b.remainingPct) || 0) - (Number(a.remainingPct) || 0));
-                const resetCount = available.filter(c => Boolean(c.justReset)).length;
-                const modelCounts = available.reduce((acc, c) => {
-                  const key = String(c.model || 'Other').trim() || 'Other';
-                  acc[key] = (acc[key] || 0) + 1;
-                  return acc;
-                }, {});
-                const modelEntries = Object.entries(modelCounts).sort((a, b) => b[1] - a[1]);
-
-                return (
-                  <section className="p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md anim-enter">
-                    <header className="flex items-center justify-between gap-gutter-sm">
-                      <div className="flex items-center gap-gutter-sm min-w-0">
-                        <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary shrink-0">
-                          <span className="material-symbols-outlined text-[18px]">bolt</span>
-                        </span>
-                        <div className="flex flex-col min-w-0">
-                          <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-lg">
-                            Available AI Models
-                          </h2>
-                          <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate" data-design-text-token="body-sm">
-                            {available.length === 0
-                              ? 'No credits ready yet'
-                              : `${available.length} ready${resetCount > 0 ? ` • ${resetCount} just reset` : ''}`}
-                          </span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCreditTab('available');
-                          setCreditModelFilter('All');
-                          setActiveNav('credits');
-                        }}
-                        className="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary hover:opacity-90 cursor-pointer shrink-0"
-                      >
-                        <span data-design-text-token="label-sm">Open</span>
-                      </button>
-                    </header>
-
-                    {modelEntries.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-gutter-xs">
-                        {modelEntries.map(([modelName, count]) => (
-                          <button
-                            key={modelName}
-                            type="button"
-                            onClick={() => {
-                              setCreditTab('available');
-                              setCreditModelFilter(modelName);
-                              setActiveNav('credits');
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary font-label text-label-sm text-light-on-surface dark:text-dark-on-surface tabular-nums transition-colors cursor-pointer"
-                          >
-                            <span>{modelName}</span>
-                            <span className="text-light-primary dark:text-dark-primary font-semibold">{count}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {available.length === 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCreditTab('all');
-                          setActiveNav('credits');
-                        }}
-                        className="w-full py-gutter-sm px-gutter-md rounded-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-dark-primary transition-colors cursor-pointer"
-                      >
-                        Add your first AI credit account →
-                      </button>
-                    ) : (
-                      <div className="flex flex-col divide-y divide-light-outline-variant/50 dark:divide-dark-outline-variant/50">
-                        {available.slice(0, 4).map(item => {
-                          const pct = Math.max(0, Math.min(100, Number(item.remainingPct) || 0));
-                          const pillCls =
-                            pct >= 60
-                              ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
-                              : pct >= 25
-                                ? 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container'
-                                : 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container';
-                          const barCls =
-                            pct >= 60
-                              ? 'bg-light-success dark:bg-dark-success'
-                              : pct >= 25
-                                ? 'bg-light-warning dark:bg-dark-warning'
-                                : 'bg-light-error dark:bg-dark-error';
-
-                          return (
-                            <div key={item.id} className="py-gutter-xs flex flex-col gap-1.5">
-                              <div className="flex items-center justify-between gap-gutter-sm">
-                                <div className="min-w-0 flex items-center gap-1.5">
-                                  <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface truncate">
-                                    {item.email}
-                                  </span>
-                                  <span className="font-label text-[11px] px-1.5 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary shrink-0">
-                                    {item.model}
+                                  <span className="inline-flex items-center gap-1 font-label text-[11px] px-1.5 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary shrink-0">
+                                    {renderModelIcon(item.model, 12)}
+                                    <span>{item.model}</span>
                                   </span>
                                   {item.justReset && (
                                     <span className="font-label text-[10px] px-1.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container shrink-0">
@@ -7265,7 +7219,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 return;
               }
               const pct = Math.max(0, Math.min(100, Number(creditPctInput) || 0));
-              const resolvedResetAt = creditResetInput || (creditRepeatWeekly ? toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000) : '');
+              // For rolling weekly accounts, only start the 7-day countdown once usage drops below 100%
+              const resolvedResetAt = creditResetInput || (creditRepeatWeekly && pct < 100 ? toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000) : '');
               const record = {
                 id: `cred-${Date.now()}`,
                 email,
@@ -7283,30 +7238,47 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               setCreditPctInput(100);
               setCreditResetInput('');
               setCreditNotesInput('');
-              showToast(`Added ${email} (${model})`);
+              showToast(`Added ${email} (${model})${creditRepeatWeekly && pct === 100 && !creditResetInput ? ' • 7d timer starts on first use' : ''}`);
             }
 
             function handleUpdateCreditPct(id, nextPct) {
               const clamped = Math.max(0, Math.min(100, Math.round(Number(nextPct) || 0)));
+              const target = aiCredits.find(c => c.id === id);
+              const shouldStartTimer = Boolean(target && !target.resetAt && clamped < 100);
+              const newResetAt = shouldStartTimer
+                ? toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000)
+                : '';
+
               setAiCredits(prev =>
-                prev.map(c => (c.id === id ? { ...c, remainingPct: clamped, justReset: clamped === 100 ? c.justReset : false } : c))
+                prev.map(c => {
+                  if (c.id !== id) return c;
+                  const nextResetAt = c.resetAt || (clamped < 100 ? newResetAt : '');
+                  return {
+                    ...c,
+                    remainingPct: clamped,
+                    resetAt: nextResetAt,
+                    justReset: clamped === 100 ? c.justReset : false,
+                  };
+                })
               );
+
+              if (shouldStartTimer && target) {
+                showToast(`Started 7-day reset timer for ${target.email} (${target.model})`);
+              }
             }
 
             function handleManualResetCredit(id) {
               const target = aiCredits.find(c => c.id === id);
               if (!target) return;
-              const nextResetAt = target.repeatWeekly
-                ? toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000)
-                : '';
+              // Clear resetAt so weekly rolling window waits until first use at <100%
               setAiCredits(prev =>
                 prev.map(c =>
                   c.id === id
-                    ? { ...c, remainingPct: 100, resetAt: nextResetAt, lastResetAt: new Date().toISOString(), justReset: true }
+                    ? { ...c, remainingPct: 100, resetAt: '', lastResetAt: new Date().toISOString(), justReset: true }
                     : c
                 )
               );
-              showToast(`Reset ${target.email} (${target.model}) to 100%${target.repeatWeekly ? ' • next reset in 7d' : ''}`);
+              showToast(`Reset ${target.email} (${target.model}) to 100%${target.repeatWeekly ? ' • timer starts on next use' : ''}`);
             }
 
             function handleDeleteCredit(id) {
@@ -7330,6 +7302,11 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             function handleSaveEditCredit(id) {
               const email = editCreditDraft.email.trim();
               if (!email) return;
+              const nextPct = Math.max(0, Math.min(100, Math.round(Number(editCreditDraft.remainingPct) || 0)));
+              const nextWeekly = Boolean(editCreditDraft.repeatWeekly);
+              const nextResetAt =
+                editCreditDraft.resetAt ||
+                (nextWeekly && nextPct < 100 ? toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000) : '');
               setAiCredits(prev =>
                 prev.map(c =>
                   c.id === id
@@ -7337,9 +7314,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         ...c,
                         email,
                         model: editCreditDraft.model.trim() || c.model,
-                        remainingPct: Math.max(0, Math.min(100, Math.round(Number(editCreditDraft.remainingPct) || 0))),
-                        resetAt: editCreditDraft.resetAt || '',
-                        repeatWeekly: Boolean(editCreditDraft.repeatWeekly),
+                        remainingPct: nextPct,
+                        resetAt: nextResetAt,
+                        repeatWeekly: nextWeekly,
                         notes: editCreditDraft.notes.trim(),
                       }
                     : c
@@ -7478,8 +7455,9 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-sm">
                               {item.email}
                             </span>
-                            <span className="font-label text-label-sm px-2 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary">
-                              {item.model}
+                            <span className="inline-flex items-center gap-1 font-label text-label-sm px-2 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary">
+                              {renderModelIcon(item.model, 13)}
+                              <span>{item.model}</span>
                             </span>
                             {item.repeatWeekly && (
                               <span className="inline-flex items-center gap-0.5 font-label text-[11px] px-2 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -7521,6 +7499,8 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             <span>
                               {formatResetCountdown(item.resetAt)} • {formatResetDateLabel(item.resetAt)}
                             </span>
+                          ) : pct === 100 ? (
+                            <span>7d timer starts when you press -10%</span>
                           ) : item.lastResetAt ? (
                             <span>Last reset {formatResetDateLabel(item.lastResetAt)}</span>
                           ) : (
@@ -7659,13 +7639,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           key={m}
                           type="button"
                           onClick={() => setCreditModelFilter(m)}
-                          className={`px-gutter-sm py-1 rounded-full font-label text-label-sm transition-all cursor-pointer tabular-nums ${
+                          className={`inline-flex items-center gap-1.5 px-gutter-sm py-1 rounded-full font-label text-label-sm transition-all cursor-pointer tabular-nums ${
                             active
                               ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
                               : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary'
                           }`}
                         >
-                          {m} ({count})
+                          {m !== 'All' && renderModelIcon(m, 13)}
+                          <span>{m} ({count})</span>
                         </button>
                       );
                     })}
