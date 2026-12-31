@@ -466,11 +466,51 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
     return () => clearInterval(timer);
   }, []);
 
-  // Helper to format a timestamp as local YYYY-MM-DDTHH:mm for datetime-local inputs
+  // Helper to format a timestamp as local YYYY-MM-DDTHH:mm
   function toLocalDateTimeInput(ms) {
     const d = new Date(ms);
     const pad = n => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  // Parse relative duration strings like "6d 5h", "1w 2d", "5h 30m", "45m" into a future local timestamp
+  function parseResetDurationInput(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    // Keep backwards compatibility if a full ISO/local datetime string is passed
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed)) return trimmed;
+    const regex = /(\d+(?:\.\d+)?)\s*(w|wk|wks|week|weeks|d|day|days|h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)/gi;
+    let totalMs = 0;
+    let matched = false;
+    let match;
+    while ((match = regex.exec(trimmed)) !== null) {
+      matched = true;
+      const val = parseFloat(match[1]);
+      const unit = match[2].toLowerCase();
+      if (unit.startsWith('w')) totalMs += val * 7 * 24 * 60 * 60 * 1000;
+      else if (unit.startsWith('d')) totalMs += val * 24 * 60 * 60 * 1000;
+      else if (unit.startsWith('h')) totalMs += val * 60 * 60 * 1000;
+      else if (unit.startsWith('m')) totalMs += val * 60 * 1000;
+      else if (unit.startsWith('s')) totalMs += val * 1000;
+    }
+    if (!matched || totalMs <= 0) return null;
+    return toLocalDateTimeInput(Date.now() + totalMs);
+  }
+
+  // Format a future resetAt timestamp as compact editable duration like "6d 5h"
+  function formatResetAsDurationInput(isoStr) {
+    if (!isoStr) return '';
+    const diff = new Date(isoStr).getTime() - Date.now();
+    if (!Number.isFinite(diff) || diff <= 0) return '';
+    const totalMins = Math.ceil(diff / 60000);
+    const days = Math.floor(totalMins / (60 * 24));
+    const hrs = Math.floor((totalMins % (60 * 24)) / 60);
+    const mins = totalMins % 60;
+    const parts = [];
+    if (days > 0) parts.push(`${days}d`);
+    if (hrs > 0) parts.push(`${hrs}h`);
+    if (mins > 0 && days === 0) parts.push(`${mins}m`);
+    return parts.join(' ') || '1m';
   }
 
   // Automatically reset AI credit accounts when their resetAt timestamp is reached
@@ -7231,12 +7271,17 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 return;
               }
               const pct = Math.max(0, Math.min(100, Number(creditPctInput) || 0));
+              const parsedResetAt = parseResetDurationInput(creditResetInput);
+              if (creditResetInput.trim() && parsedResetAt === null) {
+                showToast('Use format like "6d 5h", "12h", or "30m"');
+                return;
+              }
               const record = {
                 id: `cred-${Date.now()}`,
                 email,
                 model,
                 remainingPct: pct,
-                resetAt: creditResetInput || '',
+                resetAt: parsedResetAt || '',
                 notes: creditNotesInput.trim(),
                 lastResetAt: '',
                 justReset: false,
@@ -7248,7 +7293,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               setCreditPctInput(100);
               setCreditResetInput('');
               setCreditNotesInput('');
-              showToast(`Added ${email} (${model})${pct === 100 && !creditResetInput ? ' • 7d timer starts on -10%' : ''}`);
+              showToast(`Added ${email} (${model})${pct === 100 && !parsedResetAt ? ' • 7d timer starts on -10%' : ''}`);
             }
 
             function handleSetActiveCredit(id) {
@@ -7306,7 +7351,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 email: item.email,
                 model: item.model,
                 remainingPct: item.remainingPct,
-                resetAt: item.resetAt || '',
+                resetAt: formatResetAsDurationInput(item.resetAt),
                 notes: item.notes || '',
               });
             }
@@ -7314,6 +7359,12 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             function handleSaveEditCredit(id) {
               const email = editCreditDraft.email.trim();
               if (!email) return;
+              const rawReset = String(editCreditDraft.resetAt || '').trim();
+              const parsedResetAt = parseResetDurationInput(rawReset);
+              if (rawReset && parsedResetAt === null) {
+                showToast('Use format like "6d 5h", "12h", or "30m"');
+                return;
+              }
               const nextPct = Math.max(0, Math.min(100, Math.round(Number(editCreditDraft.remainingPct) || 0)));
               setAiCredits(prev =>
                 prev.map(c =>
@@ -7323,7 +7374,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         email,
                         model: editCreditDraft.model.trim() || c.model,
                         remainingPct: nextPct,
-                        resetAt: editCreditDraft.resetAt || '',
+                        resetAt: parsedResetAt || '',
                         notes: editCreditDraft.notes.trim(),
                       }
                     : c
@@ -7402,10 +7453,11 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface tabular-nums"
                         />
                         <input
-                          type="datetime-local"
+                          type="text"
                           value={editCreditDraft.resetAt}
                           onChange={e => setEditCreditDraft(prev => ({ ...prev, resetAt: e.target.value }))}
-                          aria-label="Reset date and time"
+                          placeholder="Reset in (e.g. 6d 5h)"
+                          aria-label="Reset in duration"
                           className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
                         />
                       </div>
@@ -7856,13 +7908,26 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         </label>
 
                         <label className="flex flex-col gap-1">
-                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Reset date &amp; time (optional)</span>
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Reset in (optional)</span>
                           <input
-                            type="datetime-local"
+                            type="text"
                             value={creditResetInput}
                             onChange={e => setCreditResetInput(e.target.value)}
+                            placeholder="e.g. 6d 5h, 12h, 30m"
                             className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-2 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
                           />
+                          {creditResetInput.trim() && (() => {
+                            const preview = parseResetDurationInput(creditResetInput);
+                            return preview ? (
+                              <span className="font-label text-[11px] text-light-success dark:text-dark-success tabular-nums">
+                                Resets {formatResetDateLabel(preview)}
+                              </span>
+                            ) : (
+                              <span className="font-label text-[11px] text-light-error dark:text-dark-error">
+                                Try format like 6d 5h, 2d, 5h, or 30m
+                              </span>
+                            );
+                          })()}
                         </label>
 
                         <label className="flex flex-col gap-1">
