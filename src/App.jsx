@@ -52,7 +52,7 @@ const MOOD_OPTIONS = [
   'Numb',
 ];
 
-function renderModelIcon(modelName, size = 14) {
+function renderModelIcon(modelName, size = 20) {
   const key = String(modelName || '').trim().toLowerCase();
   const style = { width: size, height: size };
 
@@ -449,15 +449,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
   const [aiCredits, setAiCredits] = useState(() => (Array.isArray(s.aiCredits) ? s.aiCredits : []));
   const [creditTab, setCreditTab] = useState('available');
   const [creditModelFilter, setCreditModelFilter] = useState('All');
-  const [creditSortBy, setCreditSortBy] = useState('pct-desc');
+  const [creditSortBy, setCreditSortBy] = useState('order');
   const [creditEmailInput, setCreditEmailInput] = useState('');
   const [creditModelInput, setCreditModelInput] = useState('');
   const [creditPctInput, setCreditPctInput] = useState(100);
   const [creditResetInput, setCreditResetInput] = useState('');
-  const [creditRepeatWeekly, setCreditRepeatWeekly] = useState(false);
   const [creditNotesInput, setCreditNotesInput] = useState('');
   const [editingCreditId, setEditingCreditId] = useState(null);
-  const [editCreditDraft, setEditCreditDraft] = useState({ email: '', model: '', remainingPct: 100, resetAt: '', repeatWeekly: false, notes: '' });
+  const [editCreditDraft, setEditCreditDraft] = useState({ email: '', model: '', remainingPct: 100, resetAt: '', notes: '' });
 
   const totalPages = 312;
   const waterGoal = 8;
@@ -3446,8 +3445,13 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 const available = aiCredits
                   .filter(c => Number(c.remainingPct) > 0)
                   .slice()
-                  .sort((a, b) => (Number(b.remainingPct) || 0) - (Number(a.remainingPct) || 0));
+                  .sort((a, b) => {
+                    if (a.isActive && !b.isActive) return -1;
+                    if (!a.isActive && b.isActive) return 1;
+                    return (Number(b.remainingPct) || 0) - (Number(a.remainingPct) || 0);
+                  });
                 const resetCount = available.filter(c => Boolean(c.justReset)).length;
+                const activeCredit = aiCredits.find(c => Boolean(c.isActive)) || null;
                 const modelCounts = available.reduce((acc, c) => {
                   const key = String(c.model || 'Other').trim() || 'Other';
                   acc[key] = (acc[key] || 0) + 1;
@@ -3469,7 +3473,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate" data-design-text-token="body-sm">
                             {available.length === 0
                               ? 'No credits ready yet'
-                              : `${available.length} ready${resetCount > 0 ? ` • ${resetCount} just reset` : ''}`}
+                              : `${available.length} ready${activeCredit ? ` • Using ${activeCredit.model}` : ''}${resetCount > 0 ? ` • ${resetCount} reset` : ''}`}
                           </span>
                         </div>
                       </div>
@@ -3499,7 +3503,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             }}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary font-label text-label-sm text-light-on-surface dark:text-dark-on-surface tabular-nums transition-colors cursor-pointer"
                           >
-                            {renderModelIcon(modelName, 14)}
+                            {renderModelIcon(modelName, 20)}
                             <span>{modelName}</span>
                             <span className="text-light-primary dark:text-dark-primary font-semibold">{count}</span>
                           </button>
@@ -3539,13 +3543,21 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             <div key={item.id} className="py-gutter-xs flex flex-col gap-1.5">
                               <div className="flex items-center justify-between gap-gutter-sm">
                                 <div className="min-w-0 flex items-center gap-1.5">
+                                  {item.isActive && (
+                                    <span className="w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary anim-pulse-dot shrink-0" title="Active right now" />
+                                  )}
                                   <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface truncate">
                                     {item.email}
                                   </span>
                                   <span className="inline-flex items-center gap-1 font-label text-[11px] px-1.5 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary shrink-0">
-                                    {renderModelIcon(item.model, 12)}
+                                    {renderModelIcon(item.model, 18)}
                                     <span>{item.model}</span>
                                   </span>
+                                  {item.isActive && (
+                                    <span className="font-label text-[10px] px-1.5 py-0.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary shrink-0">
+                                      Active
+                                    </span>
+                                  )}
                                   {item.justReset && (
                                     <span className="font-label text-[10px] px-1.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container shrink-0">
                                       Reset
@@ -7219,18 +7231,16 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 return;
               }
               const pct = Math.max(0, Math.min(100, Number(creditPctInput) || 0));
-              // For rolling weekly accounts, only start the 7-day countdown once usage drops below 100%
-              const resolvedResetAt = creditResetInput || (creditRepeatWeekly && pct < 100 ? toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000) : '');
               const record = {
                 id: `cred-${Date.now()}`,
                 email,
                 model,
                 remainingPct: pct,
-                resetAt: resolvedResetAt,
-                repeatWeekly: Boolean(creditRepeatWeekly),
+                resetAt: creditResetInput || '',
                 notes: creditNotesInput.trim(),
                 lastResetAt: '',
                 justReset: false,
+                isActive: false,
               };
               setAiCredits(prev => [record, ...prev]);
               setCreditEmailInput('');
@@ -7238,7 +7248,24 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               setCreditPctInput(100);
               setCreditResetInput('');
               setCreditNotesInput('');
-              showToast(`Added ${email} (${model})${creditRepeatWeekly && pct === 100 && !creditResetInput ? ' • 7d timer starts on first use' : ''}`);
+              showToast(`Added ${email} (${model})${pct === 100 && !creditResetInput ? ' • 7d timer starts on -10%' : ''}`);
+            }
+
+            function handleSetActiveCredit(id) {
+              const target = aiCredits.find(c => c.id === id);
+              if (!target) return;
+              const willActivate = !target.isActive;
+              setAiCredits(prev =>
+                prev.map(c => ({
+                  ...c,
+                  isActive: c.id === id ? willActivate : false,
+                }))
+              );
+              showToast(
+                willActivate
+                  ? `Active now: ${target.email} (${target.model})`
+                  : `Cleared active account`
+              );
             }
 
             function handleUpdateCreditPct(id, nextPct) {
@@ -7267,20 +7294,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               }
             }
 
-            function handleManualResetCredit(id) {
-              const target = aiCredits.find(c => c.id === id);
-              if (!target) return;
-              // Clear resetAt so weekly rolling window waits until first use at <100%
-              setAiCredits(prev =>
-                prev.map(c =>
-                  c.id === id
-                    ? { ...c, remainingPct: 100, resetAt: '', lastResetAt: new Date().toISOString(), justReset: true }
-                    : c
-                )
-              );
-              showToast(`Reset ${target.email} (${target.model}) to 100%${target.repeatWeekly ? ' • timer starts on next use' : ''}`);
-            }
-
             function handleDeleteCredit(id) {
               setAiCredits(prev => prev.filter(c => c.id !== id));
               if (editingCreditId === id) setEditingCreditId(null);
@@ -7294,7 +7307,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 model: item.model,
                 remainingPct: item.remainingPct,
                 resetAt: item.resetAt || '',
-                repeatWeekly: Boolean(item.repeatWeekly),
                 notes: item.notes || '',
               });
             }
@@ -7303,10 +7315,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               const email = editCreditDraft.email.trim();
               if (!email) return;
               const nextPct = Math.max(0, Math.min(100, Math.round(Number(editCreditDraft.remainingPct) || 0)));
-              const nextWeekly = Boolean(editCreditDraft.repeatWeekly);
-              const nextResetAt =
-                editCreditDraft.resetAt ||
-                (nextWeekly && nextPct < 100 ? toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000) : '');
               setAiCredits(prev =>
                 prev.map(c =>
                   c.id === id
@@ -7315,8 +7323,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         email,
                         model: editCreditDraft.model.trim() || c.model,
                         remainingPct: nextPct,
-                        resetAt: nextResetAt,
-                        repeatWeekly: nextWeekly,
+                        resetAt: editCreditDraft.resetAt || '',
                         notes: editCreditDraft.notes.trim(),
                       }
                     : c
@@ -7329,6 +7336,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
             const allModels = Array.from(
               new Set(aiCredits.map(c => String(c.model || '').trim()).filter(Boolean))
             );
+            const activeCredit = aiCredits.find(c => Boolean(c.isActive)) || null;
             const availableCredits = aiCredits.filter(c => Number(c.remainingPct) > 0);
             const recentlyResetCredits = aiCredits.filter(c => Boolean(c.justReset));
             const avgCreditPct = aiCredits.length > 0
@@ -7340,6 +7348,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
               .filter(c => (creditModelFilter === 'All' ? true : c.model.toLowerCase() === creditModelFilter.toLowerCase()))
               .slice()
               .sort((a, b) => {
+                if (creditSortBy === 'order') return 0;
                 if (creditSortBy === 'pct-asc') return (Number(a.remainingPct) || 0) - (Number(b.remainingPct) || 0);
                 if (creditSortBy === 'model-asc') return String(a.model).localeCompare(String(b.model));
                 if (creditSortBy === 'reset-soon') {
@@ -7359,9 +7368,11 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                 <article
                   key={item.id}
                   className={`p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border flex flex-col gap-gutter-sm transition-all ${
-                    item.justReset
-                      ? 'border-light-success dark:border-dark-success shadow-sm'
-                      : 'border-light-outline-variant dark:border-dark-outline-variant'
+                    item.isActive
+                      ? 'border-light-primary dark:border-dark-primary ring-1 ring-light-primary/40 dark:ring-dark-primary/40 shadow-sm'
+                      : item.justReset
+                        ? 'border-light-success dark:border-dark-success shadow-sm'
+                        : 'border-light-outline-variant dark:border-dark-outline-variant'
                   }`}
                 >
                   {isEditing ? (
@@ -7390,39 +7401,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           placeholder="Remaining %"
                           className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface tabular-nums"
                         />
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="datetime-local"
-                            value={editCreditDraft.resetAt}
-                            onChange={e => setEditCreditDraft(prev => ({ ...prev, resetAt: e.target.value }))}
-                            aria-label="Reset date and time"
-                            className="flex-1 min-w-0 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditCreditDraft(prev => ({
-                                ...prev,
-                                resetAt: toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000),
-                                repeatWeekly: true,
-                              }))
-                            }
-                            className="px-2.5 py-1.5 rounded-md bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary font-label text-label-sm shrink-0 cursor-pointer"
-                            title="Set reset to 1 week from now"
-                          >
-                            +7d
-                          </button>
-                        </div>
-                      </div>
-                      <label className="inline-flex items-center gap-2 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant cursor-pointer w-fit">
                         <input
-                          type="checkbox"
-                          checked={Boolean(editCreditDraft.repeatWeekly)}
-                          onChange={e => setEditCreditDraft(prev => ({ ...prev, repeatWeekly: e.target.checked }))}
-                          className="rounded border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary"
+                          type="datetime-local"
+                          value={editCreditDraft.resetAt}
+                          onChange={e => setEditCreditDraft(prev => ({ ...prev, resetAt: e.target.value }))}
+                          aria-label="Reset date and time"
+                          className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
                         />
-                        <span>Repeat weekly (auto-roll +7 days after each reset)</span>
-                      </label>
+                      </div>
                       <input
                         type="text"
                         value={editCreditDraft.notes}
@@ -7455,14 +7441,14 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             <span className="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-sm">
                               {item.email}
                             </span>
-                            <span className="inline-flex items-center gap-1 font-label text-label-sm px-2 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary">
-                              {renderModelIcon(item.model, 13)}
+                            <span className="inline-flex items-center gap-1.5 font-label text-label-sm px-2.5 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary">
+                              {renderModelIcon(item.model, 20)}
                               <span>{item.model}</span>
                             </span>
-                            {item.repeatWeekly && (
-                              <span className="inline-flex items-center gap-0.5 font-label text-[11px] px-2 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                                <span className="material-symbols-outlined text-[12px]">repeat</span>
-                                Weekly
+                            {item.isActive && (
+                              <span className="inline-flex items-center gap-1 font-label text-[11px] px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
+                                <span className="w-1.5 h-1.5 rounded-full bg-light-on-primary dark:bg-dark-on-primary anim-pulse-dot" />
+                                Active now
                               </span>
                             )}
                             {showResetBadge && item.justReset && (
@@ -7511,9 +7497,24 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                         <div className="flex flex-wrap items-center gap-1">
                           <button
                             type="button"
+                            onClick={() => handleSetActiveCredit(item.id)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-sm transition-all cursor-pointer ${
+                              item.isActive
+                                ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                                : 'border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-dark-primary hover:text-light-primary dark:hover:text-dark-primary'
+                            }`}
+                            title={item.isActive ? 'Currently active — click to clear' : 'Set as active right now'}
+                          >
+                            <span className="material-symbols-outlined text-[13px]">
+                              {item.isActive ? 'radio_button_checked' : 'radio_button_unchecked'}
+                            </span>
+                            <span>{item.isActive ? 'Active' : 'Use'}</span>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleUpdateCreditPct(item.id, pct - 10)}
                             className="px-2 py-0.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-dark-primary cursor-pointer"
-                            title="Subtract 10%"
+                            title="Subtract 10% (starts 1-week reset timer if none set)"
                           >
                             -10%
                           </button>
@@ -7524,15 +7525,6 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                             title="Add 10%"
                           >
                             +10%
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleManualResetCredit(item.id)}
-                            className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-label text-label-sm hover:opacity-90 cursor-pointer"
-                            title="Reset to 100%"
-                          >
-                            <span className="material-symbols-outlined text-[13px]">refresh</span>
-                            Reset
                           </button>
                           <button
                             type="button"
@@ -7605,6 +7597,83 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                   </div>
                 </header>
 
+                {/* Active Right Now Spotlight & Switcher */}
+                {aiCredits.length > 0 && (
+                  <section className="p-gutter-md sm:p-gutter-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-primary/40 dark:border-dark-primary/40 flex flex-wrap items-center justify-between gap-gutter-md">
+                    <div className="flex items-center gap-gutter-sm min-w-0">
+                      <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-light-surface-variant dark:bg-dark-surface-variant shrink-0">
+                        {activeCredit ? renderModelIcon(activeCredit.model, 24) : (
+                          <span className="material-symbols-outlined text-[22px] text-light-primary dark:text-dark-primary">radio_button_unchecked</span>
+                        )}
+                      </span>
+                      <div className="flex flex-col min-w-0">
+                        <span className="inline-flex items-center gap-1.5 font-label text-label-sm text-light-primary dark:text-dark-primary">
+                          {activeCredit && <span className="w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary anim-pulse-dot" />}
+                          <span>Active right now</span>
+                        </span>
+                        {activeCredit ? (
+                          <div className="flex flex-wrap items-center gap-gutter-xs min-w-0">
+                            <span className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface truncate">
+                              {activeCredit.model}
+                            </span>
+                            <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                              • {activeCredit.email} ({Math.max(0, Math.min(100, Number(activeCredit.remainingPct) || 0))}%)
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            Pick the account &amp; model you're currently using
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-gutter-xs w-full sm:w-auto">
+                      {activeCredit && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateCreditPct(activeCredit.id, (Number(activeCredit.remainingPct) || 0) - 10)}
+                            className="px-2.5 py-1 rounded-full border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary cursor-pointer"
+                          >
+                            -10%
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateCreditPct(activeCredit.id, (Number(activeCredit.remainingPct) || 0) + 10)}
+                            className="px-2.5 py-1 rounded-full border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary cursor-pointer"
+                          >
+                            +10%
+                          </button>
+                        </>
+                      )}
+                      <select
+                        aria-label="Choose active account"
+                        value={activeCredit ? activeCredit.id : ''}
+                        onChange={e => {
+                          const nextId = e.target.value;
+                          if (!nextId) {
+                            setAiCredits(prev => prev.map(c => ({ ...c, isActive: false })));
+                            showToast('Cleared active account');
+                          } else {
+                            const picked = aiCredits.find(c => c.id === nextId);
+                            setAiCredits(prev => prev.map(c => ({ ...c, isActive: c.id === nextId })));
+                            if (picked) showToast(`Active now: ${picked.email} (${picked.model})`);
+                          }
+                        }}
+                        className="flex-1 sm:flex-initial min-w-[200px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-1.5 font-label text-label-sm text-light-on-surface dark:text-dark-on-surface cursor-pointer"
+                      >
+                        <option value="">Select active account...</option>
+                        {aiCredits.map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.model} — {c.email} ({Math.max(0, Math.min(100, Number(c.remainingPct) || 0))}%)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </section>
+                )}
+
                 {/* Summary Stats */}
                 <section className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
                   <div className="p-gutter-md rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-0.5">
@@ -7645,7 +7714,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                               : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:border-light-primary dark:hover:border-dark-primary'
                           }`}
                         >
-                          {m !== 'All' && renderModelIcon(m, 13)}
+                          {m !== 'All' && renderModelIcon(m, 18)}
                           <span>{m} ({count})</span>
                         </button>
                       );
@@ -7658,6 +7727,7 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                     onChange={e => setCreditSortBy(e.target.value)}
                     className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-md py-1 font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
                   >
+                    <option value="order">Sort: Fixed order</option>
                     <option value="pct-desc">Sort: Highest %</option>
                     <option value="pct-asc">Sort: Lowest %</option>
                     <option value="reset-soon">Sort: Soonest reset</option>
@@ -7785,44 +7855,15 @@ function PersonalPlannerApp({ authUser, authToken, initialState, onLogout }) {
                           </div>
                         </label>
 
-                        <div className="flex flex-col gap-1">
-                          <div className="flex items-center justify-between gap-gutter-xs">
-                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Reset date &amp; time</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCreditResetInput(toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000));
-                                setCreditRepeatWeekly(true);
-                                showToast('Set weekly reset (+7 days from now)');
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-variant text-light-primary dark:bg-dark-surface-variant dark:text-dark-primary font-label text-[11px] hover:opacity-90 cursor-pointer"
-                            >
-                              <span className="material-symbols-outlined text-[12px]">repeat</span>
-                              Weekly (+7d)
-                            </button>
-                          </div>
+                        <label className="flex flex-col gap-1">
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Reset date &amp; time (optional)</span>
                           <input
                             type="datetime-local"
                             value={creditResetInput}
                             onChange={e => setCreditResetInput(e.target.value)}
                             className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-gutter-sm py-2 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface"
                           />
-                          <label className="inline-flex items-center gap-1.5 font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant cursor-pointer pt-0.5">
-                            <input
-                              type="checkbox"
-                              checked={creditRepeatWeekly}
-                              onChange={e => {
-                                const checked = e.target.checked;
-                                setCreditRepeatWeekly(checked);
-                                if (checked && !creditResetInput) {
-                                  setCreditResetInput(toLocalDateTimeInput(Date.now() + 7 * 24 * 60 * 60 * 1000));
-                                }
-                              }}
-                              className="rounded border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary"
-                            />
-                            <span>Default to weekly reset (auto-roll to next week)</span>
-                          </label>
-                        </div>
+                        </label>
 
                         <label className="flex flex-col gap-1">
                           <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Notes (optional)</span>
